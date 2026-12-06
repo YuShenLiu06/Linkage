@@ -27,9 +27,13 @@
 
 ## 交互与音效演示（60fps 声画同步）
 
-实录表盘滚轮拨齿、预设卡扣落锁、顶部锁销暂停、90° 旋转切黑金主题、`60 → ∞` 正向计时与结束响铃：
+实录表盘滚轮拨齿、内圈点击光环、顶部锁销暂停、90° 旋转切黑金主题、`60 → ∞` 正向计时与结束响铃：
 
-👉 **[点击播放 docs/assets/sound-demo.mp4（含 48kHz 实录机械音效）](docs/assets/sound-demo.mp4)**
+<p align="center">
+  <video src="docs/assets/sound-demo.mp4" controls preload="metadata" width="100%"></video>
+</p>
+
+> 如当前 Markdown 预览不支持内嵌 `<video>`，可直接点击播放 👉 **[docs/assets/sound-demo.mp4](docs/assets/sound-demo.mp4)**（建议开启声音）。
 
 ## 核心特性
 
