@@ -14,14 +14,16 @@ struct LinkageMain {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let defaultsKey = "linkage_native_settings_v1"
 
     private let engine = TimerEngine()
     private let sound = SoundEngine()
     private var panel: LinkagePanel!
     private var statusItem: NSStatusItem!
-    private var popover: NSPopover!
+    private var menuPanel: MenuBarDropdownPanel?
+    private var globalClickMonitor: Any?
+    private var localClickMonitor: Any?
 
     // Demand-driven dual-frequency loop: 120Hz while physically animating, 1Hz coalesced when calm/occluded!
     private var frameTimer: Timer?
@@ -59,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        closeMenuPanel()
         frameTimer?.invalidate()
         savePersistedSettings()
     }
@@ -297,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         return false
     }
 
-    // MARK: - Menu Bar Status Item & Lazy Popover (Zero Idle Memory When Closed!)
+    // MARK: - Native Menu Bar Dropdown (AirStats / MenuBarExtra Style: Non-Activating + .menu Glass!)
     private func setupMenuBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let btn = statusItem.button {
@@ -305,12 +308,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             btn.target = self
             btn.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         }
-
-        let pop = NSPopover()
-        pop.behavior = .transient
-        pop.contentSize = NSSize(width: 344, height: 550)
-        pop.delegate = self
-        self.popover = pop
     }
 
     private func updateStatusItemTitle() {
@@ -321,48 +318,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc private func togglePopover() {
-        guard let btn = statusItem.button else { return }
-        if popover.isShown {
-            popover.performClose(nil)
+        if menuPanel != nil {
+            closeMenuPanel()
         } else {
-            showPopover(relativeTo: btn)
+            showPopover()
         }
     }
 
     private func showPopover(relativeTo button: NSStatusBarButton? = nil) {
-        guard let btn = button ?? statusItem.button else { return }
-        // Lazily construct PreferencesView ONLY while the Menu Bar popover is open!
-        if popover.contentViewController == nil {
-            popover.contentViewController = NSHostingController(
-                rootView: PreferencesView(
-                    engine: engine,
-                    sound: sound,
-                    onWindowLayerChanged: { [weak self] layer in
-                        self?.panel.applyLayerMode(layer)
-                        self?.evaluatePanelVisibility()
-                    },
-                    onSizeChanged: { [weak self] in
-                        self?.resizePanelKeepingCenter()
-                    },
-                    onCenterWidget: { [weak self] in
-                        self?.centerPanelOnMainScreen()
-                    },
-                    onQuit: {
-                        NSApp.terminate(nil)
-                    }
-                )
-            )
+        guard let btn = button ?? statusItem.button,
+              let btnWindow = btn.window else { return }
+
+        if menuPanel != nil {
+            closeMenuPanel()
         }
-        // Match system Light/Dark Mode (NSApp.effectiveAppearance) instead of inheriting the
-        // menu bar button's wallpaper-dependent dark appearance (which caused black text on dark glass!).
-        popover.appearance = NSApp.effectiveAppearance
-        NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
+
+        let panelW: CGFloat = 344
+        let panelH: CGFloat = 550
+        let btnScreenRect = btnWindow.convertToScreen(btn.convert(btn.bounds, to: nil))
+        let screenFrame = btnWindow.screen?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var x = btnScreenRect.midX - panelW / 2.0
+        x = max(screenFrame.minX + 8, min(screenFrame.maxX - panelW - 8, x))
+        let y = btnScreenRect.minY - panelH - 6.0
+        let rect = NSRect(x: x, y: y, width: panelW, height: panelH)
+
+        let drop = MenuBarDropdownPanel(contentRect: rect)
+        drop.appearance = NSApp.effectiveAppearance
+        drop.onEscape = { [weak self] in
+            self?.closeMenuPanel()
+        }
+
+        // Exact macOS Menu Bar dropdown material (.menu + .behindWindow + .active) — matches AirStats / Control Center!
+        let vfx = NSVisualEffectView(frame: NSRect(origin: .zero, size: rect.size))
+        vfx.autoresizingMask = [.width, .height]
+        vfx.material = .menu
+        vfx.blendingMode = .behindWindow
+        vfx.state = .active
+        vfx.appearance = NSApp.effectiveAppearance
+        vfx.wantsLayer = true
+        vfx.layer?.cornerRadius = 12
+        vfx.layer?.masksToBounds = true
+        vfx.layer?.borderWidth = 0.5
+        vfx.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+
+        let prefs = PreferencesView(
+            engine: engine,
+            sound: sound,
+            onWindowLayerChanged: { [weak self] layer in
+                self?.panel.applyLayerMode(layer)
+                self?.evaluatePanelVisibility()
+            },
+            onSizeChanged: { [weak self] in
+                self?.resizePanelKeepingCenter()
+            },
+            onCenterWidget: { [weak self] in
+                self?.centerPanelOnMainScreen()
+            },
+            onQuit: {
+                NSApp.terminate(nil)
+            }
+        )
+        let hosting = NSHostingView(rootView: prefs)
+        hosting.frame = vfx.bounds
+        hosting.autoresizingMask = [.width, .height]
+        vfx.addSubview(hosting)
+
+        drop.contentView = vfx
+        // Non-activating key presentation: never steals active app focus or switches the top-left macOS menu bar!
+        drop.orderFrontRegardless()
+        drop.makeKey()
+        self.menuPanel = drop
+
+        // Dismiss immediately on any click outside the menu bar dropdown
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.closeMenuPanel()
+        }
+        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, let mp = self.menuPanel else { return event }
+            if event.window !== mp && event.window !== self.statusItem?.button?.window {
+                self.closeMenuPanel()
+            }
+            return event
+        }
     }
 
-    func popoverDidClose(_ notification: Notification) {
-        // Release PreferencesView hierarchy & subscriptions immediately on close!
-        popover.contentViewController = nil
+    private func closeMenuPanel() {
+        if let m = globalClickMonitor {
+            NSEvent.removeMonitor(m)
+            globalClickMonitor = nil
+        }
+        if let m = localClickMonitor {
+            NSEvent.removeMonitor(m)
+            localClickMonitor = nil
+        }
+        if let mp = menuPanel {
+            mp.orderOut(nil)
+            mp.contentView = nil
+            menuPanel = nil
+        }
     }
 
     // MARK: - Demand-Driven Dual-Mode Loop (120Hz Active Springs <-> 1Hz Ultra-Low-Power Calm)
@@ -441,5 +496,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let data = try? JSONEncoder().encode(s) {
             UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         }
+    }
+}
+
+/// Pure native macOS Menu Bar dropdown panel (AirStats / Control Center / MenuBarExtra style):
+/// - No legacy popover arrow, non-activating (never steals top-left app menu bar),
+/// - Stays crisp frosted `.menu` glass (`state = .active`) even without activating the app.
+final class MenuBarDropdownPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    init(contentRect: NSRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .statusBar
+        hidesOnDeactivate = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
     }
 }
