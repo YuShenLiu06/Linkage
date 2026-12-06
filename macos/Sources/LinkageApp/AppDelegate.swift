@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var frameTimer: Timer?
     private var lastFrameUptime: Double = ProcessInfo.processInfo.systemUptime
     private var dragOriginOnBegin: NSPoint = .zero
+    private var dragMouseScreenOnBegin: NSPoint = .zero
     private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -59,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Panel Setup
     private func panelDimensions(for preset: WidgetSizePreset) -> NSSize {
-        NSSize(width: preset.chassisSize + 72, height: preset.chassisSize + 108)
+        NSSize(width: preset.chassisSize + 72, height: preset.chassisSize + 90)
     }
 
     private func setupDesktopPanel() {
@@ -77,13 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onBeginWindowDrag: { [weak self] in
                 guard let self else { return }
                 self.dragOriginOnBegin = self.panel.frame.origin
+                self.dragMouseScreenOnBegin = NSEvent.mouseLocation
             },
-            onMoveWindowDrag: { [weak self] translation in
+            onMoveWindowDrag: { [weak self] in
                 guard let self else { return }
-                // SwiftUI DragGesture translation.height is downward (+y), AppKit screen y is upward (+y)
+                // Use absolute AppKit screen coordinates (NSEvent.mouseLocation) -> ZERO window feedback flicker!
+                let cur = NSEvent.mouseLocation
                 let nextOrigin = NSPoint(
-                    x: self.dragOriginOnBegin.x + translation.width,
-                    y: self.dragOriginOnBegin.y - translation.height
+                    x: self.dragOriginOnBegin.x + (cur.x - self.dragMouseScreenOnBegin.x),
+                    y: self.dragOriginOnBegin.y + (cur.y - self.dragMouseScreenOnBegin.y)
                 )
                 self.panel.setFrameOrigin(nextOrigin)
             },
@@ -226,16 +229,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
     }
 
-    // MARK: - 60Hz Frame Loop
+    // MARK: - 120Hz ProMotion High-Refresh Frame Loop
     private func startPhysicsLoop() {
         lastFrameUptime = ProcessInfo.processInfo.systemUptime
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             let now = ProcessInfo.processInfo.systemUptime
             let dt = now - self.lastFrameUptime
             self.lastFrameUptime = now
             self.engine.stepFrame(dt: dt, now: now)
         }
+        t.tolerance = 0.0
         RunLoop.main.add(t, forMode: .common)
         frameTimer = t
     }

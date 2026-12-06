@@ -19,7 +19,7 @@ struct PreferencesView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("LINKAGE // 桌面机械时计")
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        Text("滚轮按格 · 触控板跟手 · 1–4 换挡 · 空格插销暂停")
+                        Text("单击表盘暂停 · 双击表盘切时钟 · 聚焦 1–4 换挡")
                             .font(.system(size: 10.5))
                             .foregroundColor(.secondary)
                     }
@@ -38,6 +38,23 @@ struct PreferencesView: View {
                 }
 
                 Divider()
+
+                // Prominent Window Layer Mode right at the top of the Menu Bar Control Center!
+                sectionHeader("显示模式（桌面组件 / 悬浮窗）")
+                Picker("", selection: Binding(
+                    get: { engine.windowLayer },
+                    set: { v in
+                        engine.windowLayer = v
+                        onWindowLayerChanged(v)
+                        engine.onSettingsChanged?()
+                    }
+                )) {
+                    ForEach(WindowLayerMode.allCases) { m in
+                        Text(m.displayName).tag(m)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
 
                 // 6 Industrial Themes
                 sectionHeader("外观主题（6 款）")
@@ -169,22 +186,8 @@ struct PreferencesView: View {
 
                 Divider()
 
-                // Window Layer, Size, Variant, Wheel Direction, Haptics
-                sectionHeader("桌面层级与手感")
-
-                Picker("窗口层级", selection: Binding(
-                    get: { engine.windowLayer },
-                    set: { v in
-                        engine.windowLayer = v
-                        onWindowLayerChanged(v)
-                        engine.onSettingsChanged?()
-                    }
-                )) {
-                    ForEach(WindowLayerMode.allCases) { m in
-                        Text(m.displayName).tag(m)
-                    }
-                }
-                .pickerStyle(.segmented)
+                // Size, Variant, Wheel Direction, Haptics
+                sectionHeader("尺寸、回正与手感")
 
                 Picker("回正稳态", selection: Binding(
                     get: { engine.motionVariant },

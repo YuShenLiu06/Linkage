@@ -116,6 +116,26 @@ struct LinkageCoreSelfTest {
             expect(fastDwell > calmDwell && fastDwell <= 0.44, "fast flick extends dwell up to 0.44s (got \(fastDwell))")
         }
 
+        // 7. Single-click center dial pauses; double-click center dial switches cleanly to Clock with Undo!
+        do {
+            let engine = TimerEngine()
+            engine.engageGearMinutes(30, now: 1.0)
+            expect(engine.mode == .running, "30m running")
+
+            // Single tap -> paused immediately
+            engine.handleDialTap(now: 2.0)
+            expect(engine.mode == .paused, "single dial tap pauses")
+
+            // Second tap within 0.4s -> switches to Live Clock mode with Undo snapshot!
+            engine.handleDialTap(now: 2.22)
+            expect(engine.mode == .idle && engine.idleDisplay == .clock, "double dial tap switches to Clock mode")
+            expect(engine.undoSnapshot != nil, "undo snapshot preserved for accidental double tap")
+
+            // Undo restores running 30m
+            engine.performUndo()
+            expect(engine.mode == .running && engine.totalSeconds == 30 * 60, "undo restores previous running timer")
+        }
+
         print("LinkageCoreTests: \(passed) passed, \(failed) failed")
         if failed > 0 { exit(1) }
     }

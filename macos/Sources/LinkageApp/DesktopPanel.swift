@@ -24,7 +24,7 @@ final class LinkagePanel: NSPanel {
         hasShadow = false
         hidesOnDeactivate = false
         isMovableByWindowBackground = false
-        acceptsMouseMovedEvents = true
+        acceptsMouseMovedEvents = false
         ignoresMouseEvents = false
 
         applyLayerMode(engine.windowLayer)
@@ -127,16 +127,6 @@ final class LinkagePanel: NSPanel {
             return
         }
         super.keyUp(with: event)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        let loc = event.locationInWindow
-        let w = max(1, frame.width)
-        let h = max(1, frame.height)
-        let nx = max(0, min(1, loc.x / w))
-        let ny = max(0, min(1, loc.y / h))
-        engine.targetHoverY = Double(nx - 0.5) * 6.0
-        engine.targetHoverX = Double(ny - 0.5) * 6.0
     }
 
     override func rightMouseDown(with event: NSEvent) {

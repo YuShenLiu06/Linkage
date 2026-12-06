@@ -1,15 +1,16 @@
+import AppKit
 import SwiftUI
 import LinkageCore
 
 struct InstrumentView: View {
     @ObservedObject var engine: TimerEngine
     var onBeginWindowDrag: () -> Void
-    var onMoveWindowDrag: (CGSize) -> Void
+    var onMoveWindowDrag: () -> Void
     var onEndWindowDrag: () -> Void
     var onFocusRequest: () -> Void
 
     @State private var isDraggingWindow = false
-    @State private var lastDragX: CGFloat = 0
+    @State private var lastScreenMouseX: CGFloat = 0
 
     private var palette: ThemePalette {
         ThemePalette.forTheme(engine.theme)
@@ -77,25 +78,24 @@ struct InstrumentView: View {
                 // Top 12-o'clock Mechanical Locking Plunger (Plunges DOWN to Pause!)
                 topPlungerAssembly()
             }
-            .scaleEffect(1.0 + engine.dragLift * 0.035 - engine.pressDepth * 0.035)
-            .offset(y: engine.bounceY - engine.dragLift * 6 + engine.pressDepth * 3.5)
+            .scaleEffect(1.0 + engine.dragLift * 0.025 - engine.pressDepth * 0.035)
+            .offset(y: engine.bounceY + engine.pressDepth * 3.5)
             .rotationEffect(.degrees(engine.dragSwayZ + engine.strainZ))
-            .rotation3DEffect(.degrees(engine.hoverTiltX), axis: (x: 1, y: 0, z: 0))
-            .rotation3DEffect(.degrees(engine.hoverTiltY), axis: (x: 0, y: 1, z: 0))
             .gesture(
-                DragGesture(minimumDistance: 6, coordinateSpace: .global)
-                    .onChanged { val in
+                DragGesture(minimumDistance: 6)
+                    .onChanged { _ in
+                        let mouseX = NSEvent.mouseLocation.x
                         if !isDraggingWindow {
                             isDraggingWindow = true
-                            lastDragX = val.translation.width
+                            lastScreenMouseX = mouseX
                             engine.cancelClutchPressWithoutToggle()
                             engine.targetDragLift = 1.0
                             onBeginWindowDrag()
                         }
-                        let vx = val.translation.width - lastDragX
-                        lastDragX = val.translation.width
-                        engine.targetDragSwayZ = max(-10, min(10, Double(vx) * 0.45))
-                        onMoveWindowDrag(val.translation)
+                        let vx = mouseX - lastScreenMouseX
+                        lastScreenMouseX = mouseX
+                        engine.targetDragSwayZ = max(-6, min(6, Double(vx) * 0.28))
+                        onMoveWindowDrag()
                     }
                     .onEnded { _ in
                         isDraggingWindow = false
@@ -105,9 +105,9 @@ struct InstrumentView: View {
                     }
             )
 
-            // Ephemeral Contextual Pills (Zero permanent clutter!)
+            // Ephemeral Contextual Pills ONLY (No bottom 1-4 keycap bar!)
             ephemeralStack()
-                .frame(height: 54, alignment: .top)
+                .frame(height: 36, alignment: .top)
         }
         .padding(.horizontal, 36)
         .padding(.top, 18)
@@ -196,8 +196,8 @@ struct InstrumentView: View {
         .onTapGesture {
             onFocusRequest()
             engine.pressClutchDown()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.055) {
-                engine.releaseClutchAndToggle(now: ProcessInfo.processInfo.systemUptime)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
+                engine.handleDialTap(now: ProcessInfo.processInfo.systemUptime)
             }
         }
     }
@@ -367,8 +367,8 @@ struct InstrumentView: View {
         .onTapGesture {
             onFocusRequest()
             engine.pressClutchDown()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.055) {
-                engine.releaseClutchAndToggle(now: ProcessInfo.processInfo.systemUptime)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
+                engine.handleDialTap(now: ProcessInfo.processInfo.systemUptime)
             }
         }
     }
@@ -436,7 +436,7 @@ struct InstrumentView: View {
         return engine.formattedWallClock
     }
 
-    // MARK: - Ephemeral Pills (Focused 1-4 Keycaps / Lock Hint / Undo / Complete)
+    // MARK: - Ephemeral Pills (Explicit High-Contrast Light Text; Bottom 1-4 Bar Removed!)
     @ViewBuilder
     private func ephemeralStack() -> some View {
         VStack(spacing: 6) {
@@ -444,12 +444,13 @@ struct InstrumentView: View {
                 HStack(spacing: 8) {
                     Text("CYCLE COMPLETE")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.92))
                     Button("05M") {
                         engine.engageGearMinutes(5, now: ProcessInfo.processInfo.systemUptime)
                     }
                     .buttonStyle(EphemeralButtonStyle(accent: palette.signal))
-                    Button("NEUTRAL") {
-                        engine.returnToNeutral()
+                    Button("CLOCK") {
+                        engine.switchToClockMode(now: ProcessInfo.processInfo.systemUptime)
                     }
                     .buttonStyle(EphemeralButtonStyle(accent: palette.signal))
                 }
@@ -459,15 +460,16 @@ struct InstrumentView: View {
             } else if let hint = engine.lockHintMessage {
                 Text(hint)
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.92))
+                    .foregroundColor(.white.opacity(0.94))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(pillBackground)
             } else if let label = engine.undoLabel, let snap = engine.undoSnapshot {
                 HStack(spacing: 8) {
-                    let prev = snap.mode == .idle ? "NEUTRAL" : engine.formattedMMSS(snap.remainingSeconds)
+                    let prev = snap.mode == .idle ? "CLOCK" : engine.formattedMMSS(snap.remainingSeconds)
                     Text("\(label) (\(prev))")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.92))
                     Button("UNDO [ESC]") {
                         engine.performUndo()
                     }
@@ -475,54 +477,6 @@ struct InstrumentView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(pillBackground)
-            } else if engine.isFocused {
-                // Focused 1–4 Mechanical Keycaps (1:1 synced with 4 bezel presets!)
-                HStack(spacing: 5) {
-                    let gears = engine.sortedKeyGears
-                    ForEach(0..<4, id: \.self) { idx in
-                        let val = gears[idx]
-                        let isActive = engine.mode != .idle && engine.currentMinuteReadout == val
-                        let isPressed = engine.pressedKeyIndices.contains(idx)
-
-                        HStack(spacing: 4) {
-                            Text("\(idx + 1)")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(isActive ? palette.signal : Color.white.opacity(0.55))
-                            Text(String(format: "%02d", val))
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                .foregroundColor(isActive ? .white : Color.white.opacity(0.84))
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color(hex: 0x25282F), Color(hex: 0x17191E)],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
-                                )
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(isActive || isPressed ? palette.signal : Color.white.opacity(0.14), lineWidth: 1)
-                        )
-                        .shadow(color: Color.black.opacity(0.75), radius: 0, x: 0, y: isPressed ? 0 : 3)
-                        .offset(y: isPressed ? 3 : 0)
-                        .animation(.easeOut(duration: 0.055), value: isPressed)
-                        .onTapGesture {
-                            engine.keyGearDown(index: idx, now: ProcessInfo.processInfo.systemUptime)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.075) {
-                                engine.keyGearUp(index: idx)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 6)
-                .padding(.top, 5)
-                .padding(.bottom, 7)
                 .background(pillBackground)
             }
         }

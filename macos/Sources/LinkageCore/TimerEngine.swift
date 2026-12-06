@@ -101,6 +101,8 @@ public final class TimerEngine: ObservableObject {
     private var engageDeadlineAt: Double = 0
 
     private var lastLockedBezelClick: (faceIdx: Int, time: Double)? = nil
+    private var lastDialClickTime: Double = 0
+    private var preDialClickSnapshot: UndoSnapshot? = nil
     private var lockHintHideAt: Double = 0
     private var undoHideAt: Double = 0
     private var lockFlashClearAt: Double = 0
@@ -423,7 +425,7 @@ public final class TimerEngine: ObservableObject {
         // Smooth 1:1 continuous direct-following between detents!
         isTensionVisible = false
         tensionRatio = 0
-        let pxPerMinute = 30.0
+        let pxPerMinute = 22.0
         let prevInt = Int(round(fluidMinutes))
         fluidMinutes = max(Double(Self.minMinutes), min(Double(Self.maxMinutes), fluidMinutes + signed / pxPerMinute))
         let nextInt = Int(round(fluidMinutes))
@@ -660,6 +662,64 @@ public final class TimerEngine: ObservableObject {
         targetPressDepth = 0.0
     }
 
+    public func handleDialTap(now: Double) {
+        // Double-click center dial -> cleanly switch directly to Live Clock mode!
+        if mode != .idle && (now - lastDialClickTime) <= 0.40 {
+            lastDialClickTime = 0
+            switchToClockMode(now: now)
+            return
+        }
+
+        // Capture pre-tap snapshot in case a 2nd click turns this into a double-click -> Clock
+        if mode == .running || mode == .paused {
+            preDialClickSnapshot = UndoSnapshot(
+                mode: mode,
+                totalSeconds: totalSeconds,
+                remainingSeconds: remainingSeconds,
+                zenithFaceIdx: zenithFaceIdx
+            )
+        } else {
+            preDialClickSnapshot = nil
+        }
+        lastDialClickTime = now
+        releaseClutchAndToggle(now: now)
+    }
+
+    public func switchToClockMode(now: Double) {
+        isClutchPressed = false
+        targetPressDepth = 0
+        cancelAutoEngage()
+        clearScrollStrain()
+        lockHintMessage = nil
+
+        if let snap = preDialClickSnapshot {
+            undoSnapshot = snap
+            undoHideAt = now + 4.4
+            undoLabel = "CLOCK"
+            preDialClickSnapshot = nil
+        } else if mode == .running || mode == .paused {
+            undoSnapshot = UndoSnapshot(
+                mode: mode,
+                totalSeconds: totalSeconds,
+                remainingSeconds: remainingSeconds,
+                zenithFaceIdx: zenithFaceIdx
+            )
+            undoHideAt = now + 4.4
+            undoLabel = "CLOCK"
+        }
+
+        idleDisplay = .clock
+        mode = .idle
+        let zMin = bezelPresets[zenithFaceIdx]
+        totalSeconds = Double(zMin * 60)
+        remainingSeconds = totalSeconds
+        fluidMinutes = Double(zMin)
+        emit(.plungerPop)
+        emit(.hapticAlignment)
+        bounceVelY = -1.6
+        onSettingsChanged?()
+    }
+
     public func releaseClutchAndToggle(now: Double) {
         isClutchPressed = false
         targetPressDepth = 0.0
@@ -865,15 +925,18 @@ public final class TimerEngine: ObservableObject {
             digitBumpState = 0
         }
 
-        // 5. Smooth Mechanical Springs
-        let lerp: (Double, Double, Double) -> Double = { a, b, f in a + (b - a) * min(1.0, f * dt * 60.0) }
-        hoverTiltX = lerp(hoverTiltX, targetHoverX, 0.16)
-        hoverTiltY = lerp(hoverTiltY, targetHoverY, 0.16)
-        dragSwayZ = lerp(dragSwayZ, targetDragSwayZ, 0.18)
-        dragLift = lerp(dragLift, targetDragLift, 0.20)
-        strainZ = lerp(strainZ, targetStrainZ, 0.30)
-        pressDepth = lerp(pressDepth, targetPressDepth, 0.42)
-        ratchetVisualAngle = lerp(ratchetVisualAngle, targetRatchetVisualAngle, 0.30)
+        // 5. Smooth Mechanical Springs (120Hz frame-rate-independent exponential smoothing!)
+        let lerp: (Double, Double, Double) -> Double = { a, b, f in
+            let k = 1.0 - pow(max(0.001, 1.0 - f), dt * 60.0)
+            return a + (b - a) * min(1.0, k)
+        }
+        hoverTiltX = 0
+        hoverTiltY = 0
+        dragSwayZ = lerp(dragSwayZ, targetDragSwayZ, 0.28)
+        dragLift = lerp(dragLift, targetDragLift, 0.28)
+        strainZ = lerp(strainZ, targetStrainZ, 0.36)
+        pressDepth = lerp(pressDepth, targetPressDepth, 0.46)
+        ratchetVisualAngle = lerp(ratchetVisualAngle, targetRatchetVisualAngle, 0.38)
 
         // Motion Variant A (Tight All) vs Variant B (Steady Text, Weighted Outer)
         let stiffness: Double = (motionVariant == .tightAll) ? 920.0 : 360.0
