@@ -45,10 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMenuBarItem()
         startPhysicsLoop()
 
-        // Observe timer ticks / mode changes for live menu bar readout
-        Publishers.CombineLatest3(engine.$mode, engine.$remainingSeconds, engine.$wallMinute)
+        // Observe timer ticks / mode / stopwatch changes for live menu bar readout
+        Publishers.CombineLatest4(engine.$mode, engine.$remainingSeconds, engine.$elapsedSeconds, engine.$wallMinute)
             .throttle(for: .milliseconds(250), scheduler: RunLoop.main, latest: true)
-            .sink { [weak self] _, _, _ in
+            .sink { [weak self] _, _, _, _ in
                 self?.updateStatusItemTitle()
             }
             .store(in: &cancellables)
@@ -204,11 +204,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .idle:
             btn.title = "◉"
         case .adjusting:
-            btn.title = "◎ \(engine.formattedMMSS(engine.remainingSeconds))"
+            btn.title = engine.isStopwatch ? "◎ ∞" : "◎ \(engine.formattedMMSS(engine.remainingSeconds))"
         case .running:
-            btn.title = "● \(engine.formattedMMSS(engine.remainingSeconds))"
+            if engine.isStopwatch {
+                btn.title = "▲ \(engine.formattedStopwatch(engine.elapsedSeconds))"
+            } else {
+                btn.title = "● \(engine.formattedMMSS(engine.remainingSeconds))"
+            }
         case .paused:
-            btn.title = "❚❚ \(engine.formattedMMSS(engine.remainingSeconds))"
+            if engine.isStopwatch {
+                btn.title = "❚❚ ▲ \(engine.formattedStopwatch(engine.elapsedSeconds))"
+            } else {
+                btn.title = "❚❚ \(engine.formattedMMSS(engine.remainingSeconds))"
+            }
         case .done:
             btn.title = "◉ 00:00"
         }

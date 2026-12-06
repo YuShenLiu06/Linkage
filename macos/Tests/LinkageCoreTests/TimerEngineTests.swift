@@ -136,6 +136,36 @@ struct LinkageCoreSelfTest {
             expect(engine.mode == .running && engine.totalSeconds == 30 * 60, "undo restores previous running timer")
         }
 
+        // 8. Stopwatch: scrolling past 60 enters ∞ count-up, counts forward, pauses, persists & supports custom 0=∞ edge!
+        do {
+            let engine = TimerEngine()
+            engine.commitMinuteValue(60, dir: 1, subtleSound: false, now: 1.0)
+            engine.commitMinuteValue(61, dir: 1, subtleSound: false, now: 1.2)
+            expect(engine.isStopwatch && engine.mode == .adjusting, "scrolling past 60 enters ∞ stopwatch adjusting")
+
+            // Step past 0.50 + 0.72s to auto-engage stopwatch
+            engine.stepFrame(dt: 0.016, now: 2.50)
+            expect(engine.mode == .running && engine.isStopwatch, "stopwatch auto-engages into running")
+
+            // Advance 3 seconds forward
+            for i in 1...60 {
+                engine.stepFrame(dt: 0.05, now: 2.50 + Double(i) * 0.05)
+            }
+            expect(engine.elapsedSeconds >= 2.95, "stopwatch counts forward (got \(engine.elapsedSeconds))")
+            expect(engine.formattedStopwatch(3665) == "01:01", "stopwatch formats >= 1h cleanly as HH:MM")
+
+            // Custom edge 0 -> ∞ always sorts largest in sortedKeyGears
+            engine.updateCustomPreset(faceIdx: 1, minutes: 0)
+            expect(engine.sortedKeyGears.last == 0, "custom ∞ preset sorts last (largest)")
+
+            // Persistence catch-up while stopwatch running
+            var snap = engine.exportSettings()
+            snap.savedAtEpoch = 2000.0
+            let restored = TimerEngine()
+            restored.applySettings(snap, nowEpoch: 2045.0)
+            expect(restored.isStopwatch && restored.mode == .running && restored.elapsedSeconds >= 47.9, "stopwatch catches up elapsed seconds across restart")
+        }
+
         print("LinkageCoreTests: \(passed) passed, \(failed) failed")
         if failed > 0 { exit(1) }
     }

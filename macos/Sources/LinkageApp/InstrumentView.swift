@@ -234,9 +234,10 @@ struct InstrumentView: View {
         let hitW: CGFloat = (faceIdx == 0 || faceIdx == 2) ? 58 : 30
         let hitH: CGFloat = (faceIdx == 0 || faceIdx == 2) ? 30 : 58
         let minVal = faceIdx < engine.bezelPresets.count ? engine.bezelPresets[faceIdx] : 30
+        let faceLabel = (minVal == 0) ? "∞" : String(format: "%02d", minVal)
 
-        return Text(String(format: "%02d", minVal))
-            .font(.system(size: chassisSize * 0.064, weight: isZenith ? .bold : .semibold, design: .monospaced))
+        return Text(faceLabel)
+            .font(.system(size: minVal == 0 ? chassisSize * 0.088 : chassisSize * 0.064, weight: isZenith ? .bold : .semibold, design: .monospaced))
             .foregroundColor(isFlashed ? palette.signal : (isZenith ? palette.bezelTextZenith : palette.bezelText))
             .opacity(engine.mode == .paused && isZenith ? 0.65 : 1.0)
             .shadow(color: isZenith ? palette.signalGlow.opacity(0.6) : .clear, radius: 5)
@@ -388,10 +389,22 @@ struct InstrumentView: View {
             .monospacedDigit()
             .foregroundColor(digitColor)
         } else if engine.mode == .idle {
-            Text(String(format: "%02d:00", engine.bezelPresets[engine.zenithFaceIdx]))
+            let zMin = engine.bezelPresets[engine.zenithFaceIdx]
+            Text(zMin == 0 ? "00:00" : String(format: "%02d:00", zMin))
                 .font(.system(size: dialSize * 0.245, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
                 .foregroundColor(digitColor)
+        } else if engine.isStopwatch {
+            if engine.mode == .adjusting {
+                Text("∞")
+                    .font(.system(size: dialSize * 0.30, weight: .semibold, design: .monospaced))
+                    .foregroundColor(palette.signal)
+            } else {
+                Text(engine.formattedStopwatch(engine.elapsedSeconds))
+                    .font(.system(size: dialSize * 0.245, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundColor(digitColor)
+            }
         } else {
             Text(engine.formattedMMSS(engine.remainingSeconds))
                 .font(.system(size: dialSize * 0.245, weight: .semibold, design: .monospaced))
@@ -403,6 +416,16 @@ struct InstrumentView: View {
     private func computeLitTeeth() -> (isClock: Bool, litCount: Int) {
         if engine.mode == .idle && engine.idleDisplay == .clock {
             return (true, 0)
+        }
+        if engine.isStopwatch {
+            switch engine.mode {
+            case .idle:      return (false, 0)
+            case .adjusting: return (false, 60)
+            case .done:      return (false, 0)
+            case .running, .paused:
+                let secMod = Int(floor(engine.elapsedSeconds)) % 60
+                return (false, secMod == 0 && engine.elapsedSeconds >= 1 ? 60 : max(1, secMod))
+            }
         }
         switch engine.mode {
         case .idle:
@@ -421,9 +444,14 @@ struct InstrumentView: View {
         switch engine.mode {
         case .idle:      return engine.idleDisplay == .clock ? "NEUTRAL" : "READY"
         case .adjusting:
+            if engine.isStopwatch { return "∞ STOPWATCH" }
             let m = engine.currentMinuteReadout
             return engine.detentMinutes.contains(m) ? String(format: "DETENT %02dM", m) : "WINDING"
-        case .running:   return "LOCKED"
+        case .running:
+            if engine.isStopwatch {
+                return engine.elapsedSeconds >= 3600 ? "UP · HRS" : "COUNT UP"
+            }
+            return "LOCKED"
         case .paused:    return "PINNED"
         case .done:      return "COMPLETE"
         }
@@ -431,7 +459,8 @@ struct InstrumentView: View {
 
     private var subReadoutLabel: String {
         if engine.mode == .idle && engine.idleDisplay == .clock {
-            return String(format: "%02dM READY", engine.bezelPresets[engine.zenithFaceIdx])
+            let zMin = engine.bezelPresets[engine.zenithFaceIdx]
+            return zMin == 0 ? "∞ READY" : String(format: "%02dM READY", zMin)
         }
         return engine.formattedWallClock
     }
@@ -466,7 +495,9 @@ struct InstrumentView: View {
                     .background(pillBackground)
             } else if let label = engine.undoLabel, let snap = engine.undoSnapshot {
                 HStack(spacing: 8) {
-                    let prev = snap.mode == .idle ? "CLOCK" : engine.formattedMMSS(snap.remainingSeconds)
+                    let prev = snap.mode == .idle
+                        ? "CLOCK"
+                        : (snap.isStopwatch ? "▲ \(engine.formattedStopwatch(snap.elapsedSeconds))" : engine.formattedMMSS(snap.remainingSeconds))
                     Text("\(label) (\(prev))")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundColor(.white.opacity(0.92))

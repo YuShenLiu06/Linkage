@@ -174,22 +174,35 @@ public enum WindowLayerMode: String, CaseIterable, Codable, Identifiable {
 
 public struct UndoSnapshot: Equatable {
     public let mode: TimerMode
+    public let isStopwatch: Bool
     public let totalSeconds: Double
     public let remainingSeconds: Double
+    public let elapsedSeconds: Double
     public let zenithFaceIdx: Int
 
-    public init(mode: TimerMode, totalSeconds: Double, remainingSeconds: Double, zenithFaceIdx: Int) {
+    public init(
+        mode: TimerMode,
+        isStopwatch: Bool = false,
+        totalSeconds: Double,
+        remainingSeconds: Double,
+        elapsedSeconds: Double = 0,
+        zenithFaceIdx: Int
+    ) {
         self.mode = mode
+        self.isStopwatch = isStopwatch
         self.totalSeconds = totalSeconds
         self.remainingSeconds = remainingSeconds
+        self.elapsedSeconds = elapsedSeconds
         self.zenithFaceIdx = zenithFaceIdx
     }
 }
 
 public struct PersistedSettings: Codable, Equatable {
     public var mode: TimerMode = .idle
+    public var isStopwatch: Bool = false
     public var totalSeconds: Double = 30 * 60
     public var remainingSeconds: Double = 30 * 60
+    public var elapsedSeconds: Double = 0
     public var zenithFaceIdx: Int = 0
     public var savedAtEpoch: Double = 0
     public var bezelPresets: [Int] = [30, 60, 5, 15]

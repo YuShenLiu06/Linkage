@@ -147,9 +147,9 @@ struct PreferencesView: View {
 
                 Divider()
 
-                // Custom 4-Side Presets
+                // Custom 4-Side Presets (0 or ∞ = Stopwatch!)
                 HStack {
-                    sectionHeader("自定义 4 边预设（分钟 1–60）")
+                    sectionHeader("自定义 4 边预设（1–60 分，填 0 为 ∞ 正向）")
                     Spacer()
                     Button("恢复默认") {
                         engine.resetDefaultPresets()
@@ -295,11 +295,18 @@ struct PreferencesView: View {
     }
 
     private func syncPresetStrings() {
-        presetStrings = engine.bezelPresets.map { String($0) }
+        presetStrings = engine.bezelPresets.map { $0 == 0 ? "∞" : String($0) }
     }
 
     private func commitPreset(_ idx: Int) {
-        guard idx < presetStrings.count, let v = Int(presetStrings[idx].trimmingCharacters(in: .whitespaces)) else {
+        guard idx < presetStrings.count else { return }
+        let raw = presetStrings[idx].trimmingCharacters(in: .whitespaces)
+        if raw == "∞" || raw == "0" {
+            engine.updateCustomPreset(faceIdx: idx, minutes: 0)
+            syncPresetStrings()
+            return
+        }
+        guard let v = Int(raw) else {
             syncPresetStrings()
             return
         }

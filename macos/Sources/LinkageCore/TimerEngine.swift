@@ -12,10 +12,12 @@ public final class TimerEngine: ObservableObject {
 
     // MARK: - Observable State
     @Published public var mode: TimerMode = .idle
+    @Published public var isStopwatch: Bool = false
     @Published public var totalSeconds: Double = 30 * 60
     @Published public var remainingSeconds: Double = 30 * 60
+    @Published public var elapsedSeconds: Double = 0
     @Published public var zenithFaceIdx: Int = 0
-    @Published public var bezelPresets: [Int] = [30, 60, 5, 15]
+    @Published public var bezelPresets: [Int] = [30, 60, 5, 15] // 0 represents ∞ (Stopwatch!)
 
     @Published public var theme: InstrumentTheme = .noirGold
     @Published public var motionVariant: MotionVariant = .tightAll
@@ -116,28 +118,48 @@ public final class TimerEngine: ObservableObject {
 
     // MARK: - Computed Helpers
     public var sortedKeyGears: [Int] {
-        bezelPresets.sorted()
+        // Put positive durations ascending, and 0 (∞ Stopwatch) ALWAYS last (largest)!
+        bezelPresets.sorted { a, b in
+            if a == 0 { return false }
+            if b == 0 { return true }
+            return a < b
+        }
     }
 
     public var detentMinutes: [Int] {
-        Array(Set(bezelPresets)).sorted()
+        // Positive preset detents only; ∞ sits one step above 60!
+        Array(Set(bezelPresets.filter { $0 > 0 })).sorted()
     }
 
     public var currentMinuteReadout: Int {
-        mode == .adjusting ? max(1, Int(round(remainingSeconds / 60.0))) : max(1, Int(round(totalSeconds / 60.0)))
+        if isStopwatch { return 0 }
+        return mode == .adjusting ? max(1, Int(round(remainingSeconds / 60.0))) : max(1, Int(round(totalSeconds / 60.0)))
     }
 
     public var isZenithAligned: Bool {
         if mode == .idle { return true }
+        if isStopwatch { return bezelPresets[zenithFaceIdx] == 0 }
         return bezelPresets.firstIndex(of: currentMinuteReadout) == zenithFaceIdx
     }
 
     public var isCustomRatchet: Bool {
-        mode != .idle && !bezelPresets.contains(currentMinuteReadout)
+        if mode == .idle { return false }
+        if isStopwatch { return !bezelPresets.contains(0) }
+        return !bezelPresets.contains(currentMinuteReadout)
     }
 
     public func formattedMMSS(_ seconds: Double) -> String {
         let s = max(0, Int(ceil(seconds)))
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    public func formattedStopwatch(_ seconds: Double) -> String {
+        let s = max(0, Int(floor(seconds)))
+        if s >= 3600 {
+            let hrs = s / 3600
+            let mins = (s % 3600) / 60
+            return String(format: "%02d:%02d", hrs, mins)
+        }
         return String(format: "%02d:%02d", s / 60, s % 60)
     }
 
@@ -149,8 +171,10 @@ public final class TimerEngine: ObservableObject {
     public func exportSettings(windowOrigin: (Double, Double)? = nil) -> PersistedSettings {
         var s = PersistedSettings()
         s.mode = (mode == .adjusting) ? .running : mode
+        s.isStopwatch = isStopwatch
         s.totalSeconds = totalSeconds
         s.remainingSeconds = remainingSeconds
+        s.elapsedSeconds = elapsedSeconds
         s.zenithFaceIdx = zenithFaceIdx
         s.savedAtEpoch = Date().timeIntervalSince1970
         s.bezelPresets = bezelPresets
@@ -172,7 +196,7 @@ public final class TimerEngine: ObservableObject {
     }
 
     public func applySettings(_ s: PersistedSettings, nowEpoch: Double = Date().timeIntervalSince1970) {
-        if s.bezelPresets.count == 4 && s.bezelPresets.allSatisfy({ $0 >= Self.minMinutes && $0 <= Self.maxMinutes }) {
+        if s.bezelPresets.count == 4 && s.bezelPresets.allSatisfy({ $0 >= 0 && $0 <= Self.maxMinutes }) {
             bezelPresets = s.bezelPresets
         }
         theme = s.theme
@@ -195,39 +219,60 @@ public final class TimerEngine: ObservableObject {
         shellRollZ = startAngle
         screenCounterZ = -startAngle
 
+        isStopwatch = s.isStopwatch
         totalSeconds = max(60, min(Double(Self.maxMinutes * 60), s.totalSeconds))
         var rem = max(0, s.remainingSeconds)
+        var elap = max(0, s.elapsedSeconds)
         if s.mode == .running && s.savedAtEpoch > 0 {
-            let elapsed = max(0, nowEpoch - s.savedAtEpoch)
-            rem = max(0, rem - elapsed)
+            let delta = max(0, nowEpoch - s.savedAtEpoch)
+            if isStopwatch {
+                elap += delta
+            } else {
+                rem = max(0, rem - delta)
+            }
         }
         remainingSeconds = rem
-        fluidMinutes = max(1, rem / 60.0)
+        elapsedSeconds = elap
+        fluidMinutes = isStopwatch ? Double(Self.maxMinutes + 1) : max(1, rem / 60.0)
 
         switch s.mode {
         case .running:
-            mode = rem > 0 ? .running : .done
+            mode = (isStopwatch || rem > 0) ? .running : .done
         case .paused:
-            mode = rem > 0 ? .paused : .idle
+            mode = (isStopwatch || rem > 0) ? .paused : .idle
         case .done:
             mode = .done
         case .idle, .adjusting:
             mode = .idle
-            remainingSeconds = Double(bezelPresets[zenithFaceIdx] * 60)
-            totalSeconds = remainingSeconds
+            let zMin = bezelPresets[zenithFaceIdx]
+            isStopwatch = (zMin == 0)
+            if zMin > 0 {
+                remainingSeconds = Double(zMin * 60)
+                totalSeconds = remainingSeconds
+            } else {
+                elapsedSeconds = 0
+            }
         }
     }
 
     public func updateCustomPreset(faceIdx: Int, minutes: Int) {
         guard faceIdx >= 0 && faceIdx < 4 else { return }
-        let clamped = max(Self.minMinutes, min(Self.maxMinutes, minutes))
+        // 0 means ∞ (Stopwatch preset!)
+        let clamped = max(0, min(Self.maxMinutes, minutes))
         bezelPresets[faceIdx] = clamped
         if mode == .idle && faceIdx == zenithFaceIdx {
-            totalSeconds = Double(clamped * 60)
-            remainingSeconds = totalSeconds
-            fluidMinutes = Double(clamped)
+            if clamped == 0 {
+                isStopwatch = true
+                elapsedSeconds = 0
+                fluidMinutes = Double(Self.maxMinutes + 1)
+            } else {
+                isStopwatch = false
+                totalSeconds = Double(clamped * 60)
+                remainingSeconds = totalSeconds
+                fluidMinutes = Double(clamped)
+            }
         }
-        emit(.detentSnap(presetMin: clamped))
+        emit(.detentSnap(presetMin: clamped == 0 ? 60 : clamped))
         onSettingsChanged?()
     }
 
@@ -235,6 +280,7 @@ public final class TimerEngine: ObservableObject {
         bezelPresets = [30, 60, 5, 15]
         if mode == .idle {
             let zMin = bezelPresets[zenithFaceIdx]
+            isStopwatch = false
             totalSeconds = Double(zMin * 60)
             remainingSeconds = totalSeconds
             fluidMinutes = Double(zMin)
@@ -288,11 +334,11 @@ public final class TimerEngine: ObservableObject {
 
         if shiftHeld {
             enterAdjustingMode(snapshotIfActive: true)
-            let cur = max(1, Int(round(remainingSeconds / 60.0)))
-            let dets = detentMinutes
+            let dets = detentMinutes + [Self.maxMinutes + 1] // 61 = ∞ Stopwatch always largest!
+            let cur = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
             let target: Int
             if dir > 0 {
-                target = dets.first(where: { $0 > cur }) ?? dets.last ?? 60
+                target = dets.first(where: { $0 > cur }) ?? (Self.maxMinutes + 1)
             } else {
                 target = dets.last(where: { $0 < cur }) ?? dets.first ?? 5
             }
@@ -321,8 +367,8 @@ public final class TimerEngine: ObservableObject {
         }
 
         enterAdjustingMode(snapshotIfActive: true)
-        let cur = max(1, Int(round(remainingSeconds / 60.0)))
-        let onDetent = detentMinutes.contains(cur)
+        let cur = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
+        let onDetent = isStopwatch || detentMinutes.contains(cur)
 
         if onDetent {
             if now < mouseDwellUntil {
@@ -387,8 +433,8 @@ public final class TimerEngine: ObservableObject {
         }
 
         enterAdjustingMode(snapshotIfActive: true)
-        let curInt = max(1, Int(round(remainingSeconds / 60.0)))
-        let onDetent = detentMinutes.contains(curInt)
+        let curInt = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
+        let onDetent = isStopwatch || detentMinutes.contains(curInt)
 
         // Velocity-adaptive detent dwell (base 0.2s, longer on fast flicks!)
         if onDetent && now < tpDwellUntil {
@@ -422,12 +468,12 @@ public final class TimerEngine: ObservableObject {
             return
         }
 
-        // Smooth 1:1 continuous direct-following between detents!
+        // Smooth 1:1 continuous direct-following between detents (1..60, plus 61 = ∞ Stopwatch!)
         isTensionVisible = false
         tensionRatio = 0
         let pxPerMinute = 22.0
         let prevInt = Int(round(fluidMinutes))
-        fluidMinutes = max(Double(Self.minMinutes), min(Double(Self.maxMinutes), fluidMinutes + signed / pxPerMinute))
+        fluidMinutes = max(Double(Self.minMinutes), min(Double(Self.maxMinutes + 1), fluidMinutes + signed / pxPerMinute))
         let nextInt = Int(round(fluidMinutes))
 
         targetRatchetVisualAngle = (fluidMinutes - Double(nextInt)) * 6.0
@@ -436,7 +482,7 @@ public final class TimerEngine: ObservableObject {
             let stepDir = nextInt > prevInt ? 1 : -1
             let target = prevInt + stepDir
             fluidMinutes = Double(target)
-            if detentMinutes.contains(target) {
+            if target > Self.maxMinutes || detentMinutes.contains(target) {
                 targetRatchetVisualAngle = 0
             }
             commitMinuteValue(target, dir: stepDir, subtleSound: true, now: now)
@@ -451,21 +497,37 @@ public final class TimerEngine: ObservableObject {
         if snapshotIfActive && (mode == .running || mode == .paused) {
             undoSnapshot = UndoSnapshot(
                 mode: mode,
+                isStopwatch: isStopwatch,
                 totalSeconds: totalSeconds,
                 remainingSeconds: remainingSeconds,
+                elapsedSeconds: elapsedSeconds,
                 zenithFaceIdx: zenithFaceIdx
             )
         } else {
             undoSnapshot = nil
             undoLabel = nil
         }
-        let startMin = (mode == .idle)
-            ? bezelPresets[zenithFaceIdx]
-            : max(1, Int(round(remainingSeconds / 60.0)))
+        if mode == .idle {
+            let zMin = bezelPresets[zenithFaceIdx]
+            if zMin == 0 {
+                isStopwatch = true
+                elapsedSeconds = 0
+                fluidMinutes = Double(Self.maxMinutes + 1)
+            } else {
+                isStopwatch = false
+                remainingSeconds = Double(zMin * 60)
+                totalSeconds = remainingSeconds
+                fluidMinutes = Double(zMin)
+            }
+        } else if isStopwatch {
+            fluidMinutes = Double(Self.maxMinutes + 1)
+        } else {
+            let startMin = max(1, Int(round(remainingSeconds / 60.0)))
+            remainingSeconds = Double(startMin * 60)
+            totalSeconds = remainingSeconds
+            fluidMinutes = Double(startMin)
+        }
         mode = .adjusting
-        remainingSeconds = Double(startMin * 60)
-        totalSeconds = remainingSeconds
-        fluidMinutes = Double(startMin)
     }
 
     private func computeHarmonicScaleIdx(minuteVal: Int, dir: Int, now: Double) -> Int {
@@ -488,9 +550,13 @@ public final class TimerEngine: ObservableObject {
 
     @discardableResult
     public func commitMinuteValue(_ nextMin: Int, dir: Int, subtleSound: Bool, now: Double) -> Bool {
-        let clamped = max(Self.minMinutes, min(Self.maxMinutes, nextMin))
-        let prevMin = max(1, Int(round(remainingSeconds / 60.0)))
-        if clamped == prevMin {
+        if mode != .adjusting {
+            enterAdjustingMode(snapshotIfActive: true)
+        }
+        // Value > maxMinutes (61) represents the ∞ Stopwatch slot (always sitting cleanly above 60!)
+        let clamped = max(Self.minMinutes, min(Self.maxMinutes + 1, nextMin))
+        let prevSlot = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
+        if clamped == prevSlot {
             targetStrainZ = Double(dir) * 3.5
             strainDecayDeadline = now + 0.11
             emit(.lockedRecoil)
@@ -498,6 +564,28 @@ public final class TimerEngine: ObservableObject {
             return false
         }
 
+        if clamped > Self.maxMinutes {
+            // Entered ∞ Stopwatch slot!
+            isStopwatch = true
+            elapsedSeconds = 0
+            fluidMinutes = Double(Self.maxMinutes + 1)
+            let dwell = computeAdaptiveDwellSec()
+            tpDwellUntil = now + dwell
+            mouseDwellUntil = now + dwell
+            tpDetentEscapeAccum = 0
+            scrollStreak = 0
+            lastStepCommitTime = now
+            if let infIdx = bezelPresets.firstIndex(of: 0) {
+                rotateBezelToZenith(faceIdx: infIdx, withSound: false)
+            }
+            emit(.detentSnap(presetMin: 60))
+            emit(.hapticAlignment)
+            triggerDigitBump(isDetent: true, now: now)
+            scheduleAutoEngage(now: now)
+            return true
+        }
+
+        isStopwatch = false
         remainingSeconds = Double(clamped * 60)
         totalSeconds = remainingSeconds
         fluidMinutes = Double(clamped)
@@ -533,7 +621,7 @@ public final class TimerEngine: ObservableObject {
 
     public func stepMinuteByKeyboard(dir: Int, now: Double) {
         enterAdjustingMode(snapshotIfActive: true)
-        let cur = max(1, Int(round(remainingSeconds / 60.0)))
+        let cur = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
         commitMinuteValue(cur + dir, dir: dir, subtleSound: false, now: now)
     }
 
@@ -588,27 +676,36 @@ public final class TimerEngine: ObservableObject {
         if mode == .running || mode == .paused {
             undoSnapshot = UndoSnapshot(
                 mode: mode,
+                isStopwatch: isStopwatch,
                 totalSeconds: totalSeconds,
                 remainingSeconds: remainingSeconds,
+                elapsedSeconds: elapsedSeconds,
                 zenithFaceIdx: zenithFaceIdx
             )
             undoHideAt = now + 4.4
-            undoLabel = "\(String(format: "%02d", targetMin)):00"
+            undoLabel = (targetMin == 0) ? "∞ COUNT UP" : "\(String(format: "%02d", targetMin)):00"
         } else {
             undoSnapshot = nil
             undoLabel = nil
         }
 
-        totalSeconds = Double(targetMin * 60)
-        remainingSeconds = totalSeconds
-        fluidMinutes = Double(targetMin)
+        if targetMin == 0 {
+            isStopwatch = true
+            elapsedSeconds = 0
+            fluidMinutes = Double(Self.maxMinutes + 1)
+        } else {
+            isStopwatch = false
+            totalSeconds = Double(targetMin * 60)
+            remainingSeconds = totalSeconds
+            fluidMinutes = Double(targetMin)
+        }
         mode = .running
 
         if let idx = faceIdx {
             rotateBezelToZenith(faceIdx: idx, withSound: true)
         } else {
             bounceVelY = motionVariant == .tightAll ? -0.9 : -2.0
-            emit(.detentSnap(presetMin: targetMin))
+            emit(.detentSnap(presetMin: targetMin == 0 ? 60 : targetMin))
             emit(.hapticAlignment)
         }
 
@@ -638,9 +735,9 @@ public final class TimerEngine: ObservableObject {
             lockFlashedFaceIdx = faceIdx
             lockFlashClearAt = now + 0.24
 
-            let same = (faceIdx == zenithFaceIdx) && (Int(round(totalSeconds / 60.0)) == targetMin)
-            let mStr = String(format: "%02d", targetMin)
-            showLockHint(same ? "LOCKED \(mStr)M · 双击重开" : "LOCKED · 双击切至 \(mStr)M", now: now)
+            let same = (faceIdx == zenithFaceIdx) && ((targetMin == 0 && isStopwatch) || (targetMin > 0 && !isStopwatch && Int(round(totalSeconds / 60.0)) == targetMin))
+            let mStr = (targetMin == 0) ? "∞" : "\(String(format: "%02d", targetMin))M"
+            showLockHint(same ? "LOCKED \(mStr) · 双击重开" : "LOCKED · 双击切至 \(mStr)", now: now)
             return
         }
 
@@ -674,8 +771,10 @@ public final class TimerEngine: ObservableObject {
         if mode == .running || mode == .paused {
             preDialClickSnapshot = UndoSnapshot(
                 mode: mode,
+                isStopwatch: isStopwatch,
                 totalSeconds: totalSeconds,
                 remainingSeconds: remainingSeconds,
+                elapsedSeconds: elapsedSeconds,
                 zenithFaceIdx: zenithFaceIdx
             )
         } else {
@@ -700,8 +799,10 @@ public final class TimerEngine: ObservableObject {
         } else if mode == .running || mode == .paused {
             undoSnapshot = UndoSnapshot(
                 mode: mode,
+                isStopwatch: isStopwatch,
                 totalSeconds: totalSeconds,
                 remainingSeconds: remainingSeconds,
+                elapsedSeconds: elapsedSeconds,
                 zenithFaceIdx: zenithFaceIdx
             )
             undoHideAt = now + 4.4
@@ -711,9 +812,15 @@ public final class TimerEngine: ObservableObject {
         idleDisplay = .clock
         mode = .idle
         let zMin = bezelPresets[zenithFaceIdx]
-        totalSeconds = Double(zMin * 60)
-        remainingSeconds = totalSeconds
-        fluidMinutes = Double(zMin)
+        isStopwatch = (zMin == 0)
+        if zMin > 0 {
+            totalSeconds = Double(zMin * 60)
+            remainingSeconds = totalSeconds
+            fluidMinutes = Double(zMin)
+        } else {
+            elapsedSeconds = 0
+            fluidMinutes = Double(Self.maxMinutes + 1)
+        }
         emit(.plungerPop)
         emit(.hapticAlignment)
         bounceVelY = -1.6
@@ -732,25 +839,41 @@ public final class TimerEngine: ObservableObject {
         case .done:
             mode = .idle
             let zMin = bezelPresets[zenithFaceIdx]
-            totalSeconds = Double(zMin * 60)
-            remainingSeconds = totalSeconds
+            isStopwatch = (zMin == 0)
+            if zMin > 0 {
+                totalSeconds = Double(zMin * 60)
+                remainingSeconds = totalSeconds
+                fluidMinutes = Double(zMin)
+            } else {
+                elapsedSeconds = 0
+                fluidMinutes = Double(Self.maxMinutes + 1)
+            }
             emit(.plungerPop)
             emit(.hapticTick)
             bounceVelY = -1.8
         case .adjusting:
             cancelAutoEngage()
-            let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(remainingSeconds / 60.0))))
-            totalSeconds = Double(finalMin * 60)
-            remainingSeconds = totalSeconds
+            if !isStopwatch {
+                let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(remainingSeconds / 60.0))))
+                totalSeconds = Double(finalMin * 60)
+                remainingSeconds = totalSeconds
+            }
             mode = .running
             emit(.plungerPop)
             emit(.hapticAlignment)
             bounceVelY = -1.6
         case .idle:
             let zMin = bezelPresets[zenithFaceIdx]
-            totalSeconds = Double(zMin * 60)
-            remainingSeconds = totalSeconds
-            fluidMinutes = Double(zMin)
+            if zMin == 0 {
+                isStopwatch = true
+                elapsedSeconds = 0
+                fluidMinutes = Double(Self.maxMinutes + 1)
+            } else {
+                isStopwatch = false
+                totalSeconds = Double(zMin * 60)
+                remainingSeconds = totalSeconds
+                fluidMinutes = Double(zMin)
+            }
             mode = .running
             emit(.plungerPop)
             emit(.hapticAlignment)
@@ -781,7 +904,8 @@ public final class TimerEngine: ObservableObject {
 
         let targetMin = sortedKeyGears[index]
         let curMin = Int(round(totalSeconds / 60.0))
-        if mode == .running && curMin == targetMin {
+        let alreadyOnTarget = (targetMin == 0 && isStopwatch) || (targetMin > 0 && !isStopwatch && curMin == targetMin)
+        if mode == .running && alreadyOnTarget {
             bounceVelY = -1.8
             triggerDigitBump(isDetent: true, now: now)
         } else {
@@ -810,9 +934,11 @@ public final class TimerEngine: ObservableObject {
         undoLabel = nil
 
         mode = snap.mode
+        isStopwatch = snap.isStopwatch
         totalSeconds = snap.totalSeconds
         remainingSeconds = snap.remainingSeconds
-        fluidMinutes = max(1, snap.remainingSeconds / 60.0)
+        elapsedSeconds = snap.elapsedSeconds
+        fluidMinutes = isStopwatch ? Double(Self.maxMinutes + 1) : max(1, snap.remainingSeconds / 60.0)
         rotateBezelToZenith(faceIdx: snap.zenithFaceIdx, withSound: false)
         emit(.keyUp(heavy: true))
         emit(.hapticTick)
@@ -827,8 +953,13 @@ public final class TimerEngine: ObservableObject {
         undoLabel = nil
         mode = .idle
         let zMin = bezelPresets[zenithFaceIdx]
-        totalSeconds = Double(zMin * 60)
-        remainingSeconds = totalSeconds
+        isStopwatch = (zMin == 0)
+        if zMin > 0 {
+            totalSeconds = Double(zMin * 60)
+            remainingSeconds = totalSeconds
+        } else {
+            elapsedSeconds = 0
+        }
         emit(.plungerPop)
         onSettingsChanged?()
     }
@@ -839,8 +970,10 @@ public final class TimerEngine: ObservableObject {
         lockHintMessage = nil
         undoSnapshot = nil
         undoLabel = nil
-        let shortFaceIdx = bezelPresets.enumerated().min(by: { $0.element < $1.element })?.offset ?? 2
-        totalSeconds = Double(bezelPresets[shortFaceIdx] * 60)
+        isStopwatch = false
+        let shortFaceIdx = bezelPresets.enumerated().filter { $0.element > 0 }.min(by: { $0.element < $1.element })?.offset ?? 2
+        let mins = max(1, bezelPresets[shortFaceIdx])
+        totalSeconds = Double(mins * 60)
         remainingSeconds = 4.0
         mode = .running
         rotateBezelToZenith(faceIdx: shortFaceIdx, withSound: false)
@@ -857,27 +990,36 @@ public final class TimerEngine: ObservableObject {
             refreshWallClock(nowDate: nowDate)
         }
 
-        // 2. Countdown timer progression
+        // 2. Countdown OR Stopwatch progression
         if mode == .running {
-            remainingSeconds = max(0, remainingSeconds - dt)
-            if remainingSeconds <= 0 {
-                remainingSeconds = 0
-                mode = .done
-                clearScrollStrain()
-                emit(.alarmComplete)
-                emit(.hapticAlignment)
-                bounceVelY = -4.2
-                onSettingsChanged?()
+            if isStopwatch {
+                elapsedSeconds += dt
+            } else {
+                remainingSeconds = max(0, remainingSeconds - dt)
+                if remainingSeconds <= 0 {
+                    remainingSeconds = 0
+                    mode = .done
+                    clearScrollStrain()
+                    emit(.alarmComplete)
+                    emit(.hapticAlignment)
+                    bounceVelY = -4.2
+                    onSettingsChanged?()
+                }
             }
         }
 
         // 3. Auto-engage 0.5s stillness wait -> 0.72s sweep
         if mode == .adjusting && engageDeadlineAt > 0 {
             if now >= engageDeadlineAt {
-                let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(remainingSeconds / 60.0))))
-                totalSeconds = Double(finalMin * 60)
-                remainingSeconds = totalSeconds
-                fluidMinutes = Double(finalMin)
+                if isStopwatch {
+                    elapsedSeconds = 0
+                    fluidMinutes = Double(Self.maxMinutes + 1)
+                } else {
+                    let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(remainingSeconds / 60.0))))
+                    totalSeconds = Double(finalMin * 60)
+                    remainingSeconds = totalSeconds
+                    fluidMinutes = Double(finalMin)
+                }
                 mode = .running
                 cancelAutoEngage()
                 clearScrollStrain()
@@ -885,7 +1027,7 @@ public final class TimerEngine: ObservableObject {
                 emit(.hapticAlignment)
                 if undoSnapshot != nil {
                     undoHideAt = now + 4.4
-                    undoLabel = "\(String(format: "%02d", finalMin)):00"
+                    undoLabel = isStopwatch ? "∞ COUNT UP" : "\(String(format: "%02d", Int(round(totalSeconds / 60.0)))):00"
                 }
                 onSettingsChanged?()
             } else if now >= engageSweepStartAt {
