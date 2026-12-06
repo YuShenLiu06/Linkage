@@ -267,7 +267,6 @@ struct PreferencesView: View {
             .padding(14)
         }
         .frame(width: 344, height: 550)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.84))
         .onAppear { syncPresetStrings() }
     }
 
