@@ -1,0 +1,109 @@
+name: Release macOS App
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Release Linkage.app (macOS arm64)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag belongs to main branch
+        run: |
+          git fetch origin main --depth=0 || true
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "ERROR: Tag ${GITHUB_REF_NAME} is not on main branch. Aborting release." >&2
+            exit 1
+          fi
+          echo "Verified: tag ${GITHUB_REF_NAME} is an ancestor of origin/main."
+
+      - name: Run LinkageCore unit tests
+        run: |
+          swift run --disable-sandbox --package-path macos LinkageCoreTests
+
+      - name: Build, package, and sign Linkage.app
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          CLEAN_VERSION="${VERSION#v}"
+          VERSION="$CLEAN_VERSION" bash macos/scripts/build_app.sh
+          codesign --verify --deep --strict macos/dist/Linkage.app
+
+      - name: Create distribution ZIP & SHA-256 checksum
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p release-artifacts
+          ZIP_NAME="Linkage-${TAG}-macOS-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent macos/dist/Linkage.app "release-artifacts/${ZIP_NAME}"
+          (cd release-artifacts && shasum -a 256 "${ZIP_NAME}" > SHA256SUMS.txt)
+          ls -lh release-artifacts/
+          cat release-artifacts/SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          tag = os.environ["TAG"]
+          ver = tag.lstrip("v")
+          zip_name = f"Linkage-{tag}-macOS-arm64.zip"
+
+          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+              text = f.read()
+
+          # Match "## [1.0.0]" or "## [v1.0.0]" or "## 1.0.0" or "## v1.0.0"
+          pattern = re.compile(
+              rf"^##\s+\[?v?{re.escape(ver)}\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          m = pattern.search(text)
+          if not m or not m.group(1).strip():
+              sys.stderr.write(f"ERROR: Could not find section for version {ver} in CHANGELOG.md\n")
+              sys.exit(1)
+
+          body = m.group(1).strip()
+          download_section = (
+              "\n\n### 下载与安装（macOS Apple Silicon / macOS 14.0+）\n\n"
+              f"1. 在下方 Assets 下载 **`{zip_name}`** 并解压得到 `Linkage.app`。\n"
+              "2. 将 `Linkage.app` 拖入「应用程序」文件夹。\n"
+              "3. 首次打开如遇系统拦截，请在 Finder 中右键 `Linkage.app` 选择「打开」（或在终端执行 `xattr -cr /Applications/Linkage.app`）。\n"
+          )
+
+          with open("release-notes.md", "w", encoding="utf-8") as out:
+              out.write(body + download_section)
+
+          print("=== Extracted Release Notes ===")
+          print(body + download_section)
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ZIP_NAME="Linkage-${TAG}-macOS-arm64.zip"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "Linkage ${TAG}" --notes-file release-notes.md
+            gh release upload "${TAG}" "release-artifacts/${ZIP_NAME}" "release-artifacts/SHA256SUMS.txt" --clobber
+          else
+            gh release create "${TAG}" \
+              "release-artifacts/${ZIP_NAME}" \
+              "release-artifacts/SHA256SUMS.txt" \
+              --title "Linkage ${TAG}" \
+              --notes-file release-notes.md
+          fi
