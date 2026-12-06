@@ -19,6 +19,7 @@ struct PreferencesView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("LINKAGE // 桌面机械时计")
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundColor(.primary)
                         Text("单击表盘暂停 · 双击表盘切时钟 · 聚焦 1–4 换挡")
                             .font(.system(size: 10.5))
                             .foregroundColor(.secondary)
@@ -72,6 +73,7 @@ struct PreferencesView: View {
                                     .frame(width: 8, height: 8)
                                 Text(t.displayName)
                                     .font(.system(size: 11, weight: selected ? .semibold : .regular, design: .monospaced))
+                                    .foregroundColor(.primary)
                                     .lineLimit(1)
                                 Spacer()
                             }
@@ -265,6 +267,7 @@ struct PreferencesView: View {
             .padding(14)
         }
         .frame(width: 344, height: 550)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.84))
         .onAppear { syncPresetStrings() }
     }
 
@@ -278,6 +281,7 @@ struct PreferencesView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 10.5, weight: selected ? .semibold : .regular, design: .monospaced))
+                .foregroundColor(.primary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 5)

@@ -353,6 +353,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 )
             )
         }
+        // Match system Light/Dark Mode (NSApp.effectiveAppearance) instead of inheriting the
+        // menu bar button's wallpaper-dependent dark appearance (which caused black text on dark glass!).
+        popover.appearance = NSApp.effectiveAppearance
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
     }
