@@ -22,7 +22,10 @@ struct InstrumentView: View {
         let radius = engine.sizePreset.cornerRadius
 
         ZStack(alignment: .top) {
-            // Main CNC Squircle Instrument
+            // Back Layer: Top 12-o'clock Moving Plunger Rod (retracts cleanly INSIDE the housing — zero front-face clipping!)
+            topPlungerRod()
+
+            // Middle Layer: Main CNC Squircle Instrument
             ZStack {
                 // Rotating CNC Chassis
                 ZStack {
@@ -61,7 +64,7 @@ struct InstrumentView: View {
 
                     // 4 Laser-Etched Symmetric Bezel Gear Numbers
                     ForEach(0..<4, id: \.self) { idx in
-                        bezelEdgeButton(faceIdx: idx, chassisSize: size)
+                        bezelEdgeButton(faceIdx: idx, chassisSize: size, dialSize: dialSize)
                     }
 
                     // Recessed Circular Matte OLED Dial (Central Push-Clutch)
@@ -74,8 +77,8 @@ struct InstrumentView: View {
             }
             .padding(.top, 14)
 
-            // Top 12-o'clock Mechanical Locking Plunger (Plunges DOWN to Pause!)
-            topPlungerAssembly()
+            // Front Layer: Flush Rim Collar & Top Plunger Tap Hitbox (sits strictly on top edge, clear of bezel digits!)
+            topPlungerCollarAndHitbox()
         }
         .scaleEffect(1.0 + engine.dragLift * 0.025 - engine.pressDepth * 0.035)
         .offset(y: engine.bounceY + engine.pressDepth * 3.5)
@@ -112,82 +115,61 @@ struct InstrumentView: View {
         .background(Color.clear)
     }
 
-    // MARK: - Top 12-o'clock Mechanical Locking Plunger
-    private func topPlungerAssembly() -> some View {
+    // MARK: - Top 12-o'clock Mechanical Locking Plunger (Retracts Inside Housing — Zero Clipping!)
+    private func topPlungerRod() -> some View {
         let rodOffset: CGFloat = {
-            if engine.mode == .paused { return 9 }
-            if engine.isClutchPressed { return 5 }
-            return 0
+            if engine.mode == .paused { return 7.0 }   // Cap sits flush on rim collar; stem fully retracted inside!
+            if engine.isClutchPressed { return 4.0 }
+            return 1.0
         }()
         let capActive = engine.isZenithAligned || engine.mode == .paused
         let capWidth: CGFloat = engine.mode == .paused ? 22 : (engine.isCustomRatchet ? 14 : 20)
 
-        return ZStack(alignment: .top) {
-            // Milled Collar flush on top edge
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+        return VStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: capActive ? palette.plungerCapActive : palette.plungerCapIdle,
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .strokeBorder(capActive ? Color.clear : palette.chassisBorder, lineWidth: 0.75)
+                )
+                .frame(width: capWidth, height: 5)
+                .shadow(color: capActive ? palette.signalGlow : .clear, radius: 5, x: 0, y: 0)
+
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: palette.plungerStemStops,
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(width: 9, height: 10)
+        }
+        .offset(y: rodOffset)
+        .animation(.spring(response: 0.18, dampingFraction: 0.72), value: rodOffset)
+        .allowsHitTesting(false)
+    }
+
+    private func topPlungerCollarAndHitbox() -> some View {
+        ZStack(alignment: .top) {
+            // Milled Collar flush on the y=14 top chassis rim (extends only 1.5px inside — always clear of digits)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(palette.plungerCollar)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .strokeBorder(engine.mode == .paused ? palette.signal : palette.chassisBorder, lineWidth: 1)
                 )
-                .frame(width: 24, height: 6)
-                .offset(y: 11)
-
-            // Recessed Gate Slot (visible when pin plunges down)
-            if engine.mode == .paused {
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.black.opacity(0.68), Color.black.opacity(0.12)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .strokeBorder(palette.signalSoft, lineWidth: 1)
-                    )
-                    .frame(width: 24, height: 9)
-                    .offset(y: 15)
-            }
-
-            // Moving Plunger Rod (Cap + Fluted Metallic Stem + Locking Bolt Tip)
-            VStack(spacing: 0) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: capActive ? palette.plungerCapActive : palette.plungerCapIdle,
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .strokeBorder(capActive ? Color.clear : palette.chassisBorder, lineWidth: 0.75)
-                    )
-                    .frame(width: capWidth, height: 5)
-                    .shadow(color: capActive ? palette.signalGlow : .clear, radius: 5, x: 0, y: 0)
-
-                Rectangle()
-                    .fill(
-                        LinearGradient(
-                            colors: palette.plungerStemStops,
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: 9, height: 7)
-
-                if engine.mode == .paused {
-                    PlungerBoltTip()
-                        .fill(palette.signal)
-                        .frame(width: 9, height: 5)
-                }
-            }
-            .offset(y: rodOffset)
-            .animation(.spring(response: 0.18, dampingFraction: 0.72), value: rodOffset)
+                .frame(width: 24, height: 4)
+                .shadow(color: engine.mode == .paused ? palette.signalGlow.opacity(0.65) : .clear, radius: 4)
+                .offset(y: 12)
         }
-        .frame(width: 36, height: 28)
+        .frame(width: 36, height: 18, alignment: .top)
         .contentShape(Rectangle())
         .onTapGesture {
             onFocusRequest()
@@ -211,16 +193,16 @@ struct InstrumentView: View {
     }
 
     // MARK: - 4 Symmetric Engraved Bezel Gear Faces
-    private func bezelEdgeButton(faceIdx: Int, chassisSize: Double) -> some View {
+    private func bezelEdgeButton(faceIdx: Int, chassisSize: Double, dialSize: Double) -> some View {
         let isZenith = (faceIdx == engine.zenithFaceIdx) && !engine.isCustomRatchet
         let isFlashed = (engine.lockFlashedFaceIdx == faceIdx)
-        let yieldDown: CGFloat = (engine.mode == .paused && isZenith) ? 4.0 : 0.0
         let half = chassisSize / 2
-        let offsetAmt = half - 17.5
+        let bezelInset = max(15.5, (chassisSize - dialSize) / 4.0 + 1.5)
+        let offsetAmt = half - bezelInset
 
         let pos: CGPoint = {
             switch faceIdx {
-            case 0: return CGPoint(x: 0, y: -offsetAmt + yieldDown)
+            case 0: return CGPoint(x: 0, y: -offsetAmt)
             case 1: return CGPoint(x: offsetAmt, y: 0)
             case 2: return CGPoint(x: 0, y: offsetAmt)
             default: return CGPoint(x: -offsetAmt, y: 0)
@@ -463,18 +445,6 @@ struct InstrumentView: View {
 }
 
 // MARK: - Custom Shapes & Textures
-private struct PlungerBoltTip: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX * 0.78, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.maxX * 0.22, y: rect.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
-
 private struct WoodGrainOverlay: View {
     var body: some View {
         Canvas { ctx, size in
