@@ -166,6 +166,46 @@ struct LinkageCoreSelfTest {
             expect(restored.isStopwatch && restored.mode == .running && restored.elapsedSeconds >= 47.9, "stopwatch catches up elapsed seconds across restart")
         }
 
+        // 9. Scroll-wheel audio ALWAYS follows wheel/trackpad scrolling even when locked or held in a detent!
+        do {
+            let engine = TimerEngine()
+            var effects: [EngineEffect] = []
+            engine.onEffect = { effects.append($0) }
+            let hasToothTick: () -> Bool = {
+                effects.contains {
+                    if case .toothTick = $0 { return true }
+                    return false
+                }
+            }
+
+            // (a) Running lock guard: mouse wheel notch still plays scroll toothTick
+            engine.engageGearMinutes(15, now: 1.0)
+            effects.removeAll()
+            engine.handleScroll(rawDeltaY: 10, isPreciseTrackpad: false, shiftHeld: false, now: 2.0)
+            expect(engine.mode == .running && hasToothTick(), "locked running mouse scroll still plays toothTick")
+
+            // (b) Running lock guard: trackpad push still plays scroll toothTick before waking
+            effects.removeAll()
+            engine.handleScroll(rawDeltaY: 20, isPreciseTrackpad: true, shiftHeld: false, now: 2.1)
+            expect(engine.mode == .running && hasToothTick(), "locked running trackpad scroll still plays toothTick")
+
+            // (c) Preset detent hold (DETENT 15M): scrolling during dwell & escape pull still plays toothTick
+            engine.commitMinuteValue(15, dir: 1, subtleSound: false, now: 5.0)
+            effects.removeAll()
+            engine.handleScroll(rawDeltaY: 10, isPreciseTrackpad: false, shiftHeld: false, now: 5.05) // inside 0.2s dwell
+            expect(hasToothTick(), "mouse scroll inside detent dwell still plays toothTick")
+
+            effects.removeAll()
+            engine.handleScroll(rawDeltaY: 22, isPreciseTrackpad: true, shiftHeld: false, now: 5.10) // inside dwell on trackpad
+            expect(hasToothTick(), "trackpad scroll inside detent dwell still plays toothTick")
+
+            // (d) Boundary clamping (scrolling down at 01): still plays toothTick
+            engine.commitMinuteValue(1, dir: -1, subtleSound: false, now: 6.0)
+            effects.removeAll()
+            engine.commitMinuteValue(0, dir: -1, subtleSound: false, now: 6.1)
+            expect(hasToothTick(), "boundary-clamped scroll still plays toothTick")
+        }
+
         print("LinkageCoreTests: \(passed) passed, \(failed) failed")
         if failed > 0 { exit(1) }
     }

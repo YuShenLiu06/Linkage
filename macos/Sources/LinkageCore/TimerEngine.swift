@@ -97,6 +97,7 @@ public final class TimerEngine: ObservableObject {
     private var tpDwellUntil: Double = 0
     private var tpDetentEscapeAccum: Double = 0
     private var tpLockPushAccum: Double = 0
+    private var tpScrollAudioAccum: Double = 0
     private var strainDecayDeadline: Double = 0
 
     private var engageSweepStartAt: Double = 0
@@ -329,6 +330,23 @@ public final class TimerEngine: ObservableObject {
         return Self.baseDetentDwellSec + extra
     }
 
+    private func emitWheelScrollTick(dir: Int, subtle: Bool, now: Double) {
+        let curMin = isStopwatch ? Self.maxMinutes : max(1, Int(round(remainingSeconds / 60.0)))
+        let scaleIdx = computeHarmonicScaleIdx(minuteVal: curMin, dir: dir, now: now)
+        emit(.toothTick(dir: dir, subtle: subtle, scaleIdx: scaleIdx))
+    }
+
+    private func accumulateTrackpadScrollTick(signed: Double, dir: Int, now: Double) {
+        tpScrollAudioAccum += signed
+        let pxPerTick = 18.0
+        if abs(tpScrollAudioAccum) >= pxPerTick {
+            let steps = Int(abs(tpScrollAudioAccum) / pxPerTick)
+            tpScrollAudioAccum -= Double(steps) * pxPerTick * (tpScrollAudioAccum >= 0 ? 1.0 : -1.0)
+            emitWheelScrollTick(dir: dir, subtle: true, now: now)
+            emit(.hapticTick)
+        }
+    }
+
     private func handleMouseWheelNotch(signed: Double, shiftHeld: Bool, now: Double) {
         let dir = signed > 0 ? 1 : -1
 
@@ -346,19 +364,20 @@ public final class TimerEngine: ObservableObject {
             return
         }
 
-        // Running (Locked) guard: 1st notch recoils, 2nd deliberate notch unlocks!
+        // Running (Locked) guard: 1st notch recoils visually, 2nd deliberate notch unlocks —
+        // EVERY wheel notch still plays the real scroll-wheel tick sound!
         if mode == .running {
             if let prev = mouseLockResist, prev.dir == dir, (now - prev.time) <= Self.mouseBreakoutWindowSec {
                 mouseLockResist = nil
                 clearScrollStrain()
                 enterAdjustingMode(snapshotIfActive: true)
-                emit(.keyUp(heavy: false))
+                emitWheelScrollTick(dir: dir, subtle: false, now: now)
                 emit(.hapticLevelChange)
                 scheduleAutoEngage(now: now)
                 return
             }
             mouseLockResist = (dir, now)
-            emit(.lockedRecoil)
+            emitWheelScrollTick(dir: dir, subtle: false, now: now)
             emit(.hapticLevelChange)
             targetStrainZ = Double(dir) * 5.2
             showTension(0.5, now: now, decayAfter: 0.22)
@@ -372,7 +391,8 @@ public final class TimerEngine: ObservableObject {
 
         if onDetent {
             if now < mouseDwellUntil {
-                emit(.strainTick)
+                emitWheelScrollTick(dir: dir, subtle: false, now: now)
+                emit(.hapticTick)
                 targetStrainZ = Double(dir) * 4.4
                 showTension(0.45, now: now, decayAfter: 0.20)
                 scheduleAutoEngage(now: now)
@@ -385,7 +405,7 @@ public final class TimerEngine: ObservableObject {
                 return
             }
             mouseDetentResist = (cur, dir, now)
-            emit(.lockedRecoil)
+            emitWheelScrollTick(dir: dir, subtle: false, now: now)
             emit(.hapticTick)
             targetStrainZ = Double(dir) * 5.2
             showTension(0.60, now: now, decayAfter: 0.36)
@@ -410,7 +430,7 @@ public final class TimerEngine: ObservableObject {
             lastWheelDirTime = now
         }
 
-        // Running (Locked) elastic deflection under fingers!
+        // Running (Locked) elastic deflection under fingers — scroll sound ALWAYS follows finger scrolling!
         if mode == .running {
             tpLockPushAccum += signed
             let wakeThreshold = 66.0
@@ -421,12 +441,12 @@ public final class TimerEngine: ObservableObject {
             showTension(ratio, now: now, decayAfter: 0.22)
 
             if abs(tpLockPushAccum) < wakeThreshold {
-                emit(.strainTick)
+                accumulateTrackpadScrollTick(signed: signed, dir: dir, now: now)
                 return
             }
             clearScrollStrain()
             enterAdjustingMode(snapshotIfActive: true)
-            emit(.keyUp(heavy: false))
+            emitWheelScrollTick(dir: dir, subtle: true, now: now)
             emit(.hapticLevelChange)
             scheduleAutoEngage(now: now)
             return
@@ -436,13 +456,13 @@ public final class TimerEngine: ObservableObject {
         let curInt = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
         let onDetent = isStopwatch || detentMinutes.contains(curInt)
 
-        // Velocity-adaptive detent dwell (base 0.2s, longer on fast flicks!)
+        // Velocity-adaptive detent dwell (base 0.2s, longer on fast flicks!) — still emits wheel tick on scroll!
         if onDetent && now < tpDwellUntil {
             let remRatio = max(0.18, min(0.85, 1.0 - (tpDwellUntil - now) / Self.maxDetentDwellSec))
             targetStrainZ = Double(dir) * 3.4
             targetRatchetVisualAngle = Double(dir) * 4.0
             showTension(remRatio, now: now, decayAfter: 0.20)
-            emit(.strainTick)
+            accumulateTrackpadScrollTick(signed: signed, dir: dir, now: now)
             scheduleAutoEngage(now: now)
             return
         }
@@ -456,13 +476,12 @@ public final class TimerEngine: ObservableObject {
             targetRatchetVisualAngle = sign * ratio * 4.8
             showTension(ratio, now: now, decayAfter: 0.21)
 
-            if ratio > 0.25 { emit(.strainTick) }
-
             if abs(tpDetentEscapeAccum) >= escapeThreshold {
                 let escDir = tpDetentEscapeAccum >= 0 ? 1 : -1
                 clearScrollStrain()
                 commitMinuteValue(curInt + escDir, dir: escDir, subtleSound: true, now: now)
             } else {
+                accumulateTrackpadScrollTick(signed: signed, dir: dir, now: now)
                 scheduleAutoEngage(now: now)
             }
             return
@@ -479,6 +498,7 @@ public final class TimerEngine: ObservableObject {
         targetRatchetVisualAngle = (fluidMinutes - Double(nextInt)) * 6.0
 
         if nextInt != prevInt {
+            tpScrollAudioAccum = 0
             let stepDir = nextInt > prevInt ? 1 : -1
             let target = prevInt + stepDir
             fluidMinutes = Double(target)
@@ -487,6 +507,11 @@ public final class TimerEngine: ObservableObject {
             }
             commitMinuteValue(target, dir: stepDir, subtleSound: true, now: now)
         } else {
+            let atLowerBound = fluidMinutes <= Double(Self.minMinutes) + 0.01 && signed < 0
+            let atUpperBound = fluidMinutes >= Double(Self.maxMinutes + 1) - 0.01 && signed > 0
+            if atLowerBound || atUpperBound {
+                accumulateTrackpadScrollTick(signed: signed, dir: dir, now: now)
+            }
             scheduleAutoEngage(now: now)
         }
     }
@@ -559,7 +584,7 @@ public final class TimerEngine: ObservableObject {
         if clamped == prevSlot {
             targetStrainZ = Double(dir) * 3.5
             strainDecayDeadline = now + 0.11
-            emit(.lockedRecoil)
+            emitWheelScrollTick(dir: dir, subtle: subtleSound, now: now)
             emit(.hapticLevelChange)
             return false
         }
@@ -1110,6 +1135,7 @@ public final class TimerEngine: ObservableObject {
         targetRatchetVisualAngle = 0
         tpDetentEscapeAccum = 0
         tpLockPushAccum = 0
+        tpScrollAudioAccum = 0
         mouseDetentResist = nil
         mouseLockResist = nil
         isTensionVisible = false
