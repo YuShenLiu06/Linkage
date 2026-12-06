@@ -1,0 +1,122 @@
+import Foundation
+import LinkageCore
+
+@main
+struct LinkageCoreSelfTest {
+    static var passed = 0
+    static var failed = 0
+
+    static func expect(_ cond: Bool, _ msg: String, file: String = #fileID, line: Int = #line) {
+        if cond {
+            passed += 1
+        } else {
+            failed += 1
+            fputs("FAIL [\(file):\(line)] \(msg)\n", stderr)
+        }
+    }
+
+    static func main() {
+        // 1. Unified scroll direction across mouse & trackpad
+        do {
+            let engine = TimerEngine()
+            expect(engine.signedWheelDelta(rawDeltaY: -10) < 0, "standard negative deltaY -> negative")
+            expect(engine.signedWheelDelta(rawDeltaY: 10) > 0, "standard positive deltaY -> positive")
+            engine.wheelInverted = true
+            expect(engine.signedWheelDelta(rawDeltaY: -10) > 0, "inverted negative deltaY -> positive")
+            expect(engine.signedWheelDelta(rawDeltaY: 10) < 0, "inverted positive deltaY -> negative")
+        }
+
+        // 2. Running bezel click requires double-click and supports undo
+        do {
+            let engine = TimerEngine()
+            var effects: [EngineEffect] = []
+            engine.onEffect = { effects.append($0) }
+
+            engine.handleBezelClick(faceIdx: 0, now: 1.0)
+            expect(engine.mode == .running, "neutral single click starts timer")
+            expect(engine.totalSeconds == 30 * 60, "face 0 starts 30m")
+
+            effects.removeAll()
+            engine.handleBezelClick(faceIdx: 1, now: 2.0)
+            expect(engine.mode == .running && engine.totalSeconds == 30 * 60, "running single click must not interrupt")
+            expect(effects.contains(.lockedRecoil), "running single click emits lockedRecoil")
+            expect(engine.lockHintMessage != nil, "running single click shows lock hint")
+
+            engine.handleBezelClick(faceIdx: 1, now: 2.25)
+            expect(engine.mode == .running && engine.totalSeconds == 60 * 60, "double click unlocks and starts 60m")
+            expect(engine.zenithFaceIdx == 1, "zenith face updated to 1")
+            expect(engine.undoSnapshot != nil, "undo snapshot captured")
+
+            engine.performUndo()
+            expect(engine.mode == .running && engine.totalSeconds == 30 * 60 && engine.zenithFaceIdx == 0, "undo restores 30m running state")
+        }
+
+        // 3. Detents strictly limited to four explicit bezel presets
+        do {
+            let engine = TimerEngine()
+            expect(engine.detentMinutes == [5, 15, 30, 60], "default detents strictly 5/15/30/60")
+            expect(!engine.detentMinutes.contains(28), "arbitrary minute 28 is never a detent")
+
+            engine.updateCustomPreset(faceIdx: 0, minutes: 20)
+            engine.updateCustomPreset(faceIdx: 1, minutes: 50)
+            engine.updateCustomPreset(faceIdx: 2, minutes: 10)
+            engine.updateCustomPreset(faceIdx: 3, minutes: 40)
+            expect(engine.detentMinutes == [10, 20, 40, 50], "custom detents synced")
+            expect(engine.sortedKeyGears == [10, 20, 40, 50], "keys 1-4 sorted ascending")
+        }
+
+        // 4. 0.5s stillness wait before lock arc sweep & strain reset on auto-engage
+        do {
+            let engine = TimerEngine()
+            engine.stepMinuteByKeyboard(dir: -1, now: 1.0)
+            expect(engine.mode == .adjusting && engine.remainingSeconds == 29 * 60, "entered adjusting 29m")
+
+            engine.stepFrame(dt: 0.016, now: 1.35)
+            expect(!engine.isLockArcSweeping && engine.lockArcProgress == 0, "lock arc hidden during 0.5s stillness wait")
+
+            engine.stepFrame(dt: 0.016, now: 1.75)
+            expect(engine.isLockArcSweeping && engine.lockArcProgress > 0.2, "lock arc sweeping after 0.5s")
+
+            engine.stepFrame(dt: 0.016, now: 2.30)
+            expect(engine.mode == .running, "auto-engaged after 0.50 + 0.72s")
+            expect(!engine.isTensionVisible && engine.targetStrainZ == 0 && !engine.isLockArcSweeping, "strain/tension cleanly cleared on auto-engage")
+        }
+
+        // 5. Top plunger pause/resume & persistence elapsed-time catch-up
+        do {
+            let engine = TimerEngine()
+            engine.engageGearMinutes(15, now: 1.0)
+            expect(engine.mode == .running, "15m running")
+
+            engine.pressClutchDown()
+            expect(engine.isClutchPressed, "plunger depressed on downstroke")
+            engine.releaseClutchAndToggle(now: 1.1)
+            expect(engine.mode == .paused, "plunger inserted -> paused")
+
+            engine.pressClutchDown()
+            engine.releaseClutchAndToggle(now: 1.2)
+            expect(engine.mode == .running, "plunger popped -> resumed")
+
+            var snap = engine.exportSettings(windowOrigin: (100, 200))
+            snap.savedAtEpoch = 1000.0
+            let restored = TimerEngine()
+            restored.applySettings(snap, nowEpoch: 1120.0)
+            expect(restored.mode == .running && abs(restored.remainingSeconds - 13 * 60) < 0.5, "persistence catches up 120s elapsed")
+        }
+
+        // 6. Velocity-adaptive detent dwell (base >= 0.2s, scales up with speed)
+        do {
+            let engine = TimerEngine()
+            let calmDwell = engine.computeAdaptiveDwellSec()
+            expect(calmDwell >= 0.20 && calmDwell <= 0.25, "calm dwell near 0.20s (got \(calmDwell))")
+            for i in 0..<6 {
+                engine.handleScroll(rawDeltaY: 45, isPreciseTrackpad: true, shiftHeld: false, now: 10.0 + Double(i) * 0.016)
+            }
+            let fastDwell = engine.computeAdaptiveDwellSec()
+            expect(fastDwell > calmDwell && fastDwell <= 0.44, "fast flick extends dwell up to 0.44s (got \(fastDwell))")
+        }
+
+        print("LinkageCoreTests: \(passed) passed, \(failed) failed")
+        if failed > 0 { exit(1) }
+    }
+}

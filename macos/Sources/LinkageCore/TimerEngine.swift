@@ -1,0 +1,940 @@
+import Foundation
+
+public final class TimerEngine: ObservableObject {
+    public static let minMinutes = 1
+    public static let maxMinutes = 60
+    public static let engageIdleWaitSec: Double = 0.50
+    public static let engageSweepSec: Double = 0.72
+    public static let baseDetentDwellSec: Double = 0.20
+    public static let maxDetentDwellSec: Double = 0.44
+    public static let doubleClickWindowSec: Double = 0.48
+    public static let mouseBreakoutWindowSec: Double = 0.72
+
+    // MARK: - Observable State
+    @Published public var mode: TimerMode = .idle
+    @Published public var totalSeconds: Double = 30 * 60
+    @Published public var remainingSeconds: Double = 30 * 60
+    @Published public var zenithFaceIdx: Int = 0
+    @Published public var bezelPresets: [Int] = [30, 60, 5, 15]
+
+    @Published public var theme: InstrumentTheme = .noirGold
+    @Published public var motionVariant: MotionVariant = .tightAll
+    @Published public var scrollSound: ScrollSoundProfile = .mahjong
+    @Published public var scrollScaleEnabled: Bool = true
+    @Published public var presetSound: PresetSoundProfile = .fortniteHit
+    @Published public var alarmSound: AlarmSoundProfile = .warmBell
+    @Published public var soundMuted: Bool = false
+    @Published public var wheelInverted: Bool = false
+    @Published public var idleDisplay: IdleDisplayMode = .clock
+    @Published public var sizePreset: WidgetSizePreset = .medium
+    @Published public var windowLayer: WindowLayerMode = .desktop
+    @Published public var hapticsEnabled: Bool = true
+
+    // Live tactile visual state
+    @Published public var isFocused: Bool = false
+    @Published public var isClutchPressed: Bool = false
+    @Published public var pressedKeyIndices: Set<Int> = []
+    @Published public var lockFlashedFaceIdx: Int? = nil
+    @Published public var digitBumpState: Int = 0 // 0=none, 1=normal, 2=detent
+    @Published public var tensionRatio: Double = 0
+    @Published public var isTensionVisible: Bool = false
+    @Published public var lockArcProgress: Double = 0
+    @Published public var isLockArcSweeping: Bool = false
+
+    // Ephemeral contextual messages
+    @Published public var lockHintMessage: String? = nil
+    @Published public var undoSnapshot: UndoSnapshot? = nil
+    @Published public var undoLabel: String? = nil
+
+    // Physics state (updated at 60Hz via stepFrame)
+    @Published public var shellRollZ: Double = 0
+    @Published public var screenCounterZ: Double = 0
+    @Published public var ratchetVisualAngle: Double = 0
+    @Published public var strainZ: Double = 0
+    @Published public var bounceY: Double = 0
+    @Published public var pressDepth: Double = 0
+    @Published public var dragSwayZ: Double = 0
+    @Published public var dragLift: Double = 0
+    @Published public var hoverTiltX: Double = 0
+    @Published public var hoverTiltY: Double = 0
+
+    // Live wall clock cache
+    @Published public var wallHour: Int = 12
+    @Published public var wallMinute: Int = 0
+    @Published public var wallSecond: Int = 0
+
+    // Effect callback (wired to native SoundEngine + NSHapticFeedbackManager)
+    public var onEffect: ((EngineEffect) -> Void)?
+    public var onSettingsChanged: (() -> Void)?
+
+    // MARK: - Internal Physics & Input Tracking
+    public var targetShellRollZ: Double = 0
+    private var shellVelZ: Double = 0
+    private var bounceVelY: Double = 0
+    public var targetStrainZ: Double = 0
+    public var targetRatchetVisualAngle: Double = 0
+    public var targetPressDepth: Double = 0
+    public var targetDragSwayZ: Double = 0
+    public var targetDragLift: Double = 0
+    public var targetHoverX: Double = 0
+    public var targetHoverY: Double = 0
+
+    private var fluidMinutes: Double = 30
+    private var lastWheelTime: Double = 0
+    private var lastWheelDir: Int = 0
+    private var lastWheelDirTime: Double = 0
+    private var scrollVelocity: Double = 0
+
+    private var scrollStreak: Int = 0
+    private var lastStepCommitTime: Double = 0
+
+    private var mouseDwellUntil: Double = 0
+    private var mouseDetentResist: (min: Int, dir: Int, time: Double)? = nil
+    private var mouseLockResist: (dir: Int, time: Double)? = nil
+
+    private var tpDwellUntil: Double = 0
+    private var tpDetentEscapeAccum: Double = 0
+    private var tpLockPushAccum: Double = 0
+    private var strainDecayDeadline: Double = 0
+
+    private var engageSweepStartAt: Double = 0
+    private var engageDeadlineAt: Double = 0
+
+    private var lastLockedBezelClick: (faceIdx: Int, time: Double)? = nil
+    private var lockHintHideAt: Double = 0
+    private var undoHideAt: Double = 0
+    private var lockFlashClearAt: Double = 0
+    private var digitBumpClearAt: Double = 0
+
+    private var lastWallClockRefresh: Double = 0
+
+    public init() {
+        refreshWallClock(nowDate: Date())
+    }
+
+    // MARK: - Computed Helpers
+    public var sortedKeyGears: [Int] {
+        bezelPresets.sorted()
+    }
+
+    public var detentMinutes: [Int] {
+        Array(Set(bezelPresets)).sorted()
+    }
+
+    public var currentMinuteReadout: Int {
+        mode == .adjusting ? max(1, Int(round(remainingSeconds / 60.0))) : max(1, Int(round(totalSeconds / 60.0)))
+    }
+
+    public var isZenithAligned: Bool {
+        if mode == .idle { return true }
+        return bezelPresets.firstIndex(of: currentMinuteReadout) == zenithFaceIdx
+    }
+
+    public var isCustomRatchet: Bool {
+        mode != .idle && !bezelPresets.contains(currentMinuteReadout)
+    }
+
+    public func formattedMMSS(_ seconds: Double) -> String {
+        let s = max(0, Int(ceil(seconds)))
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    public var formattedWallClock: String {
+        String(format: "%02d:%02d", wallHour, wallMinute)
+    }
+
+    // MARK: - Persistence
+    public func exportSettings(windowOrigin: (Double, Double)? = nil) -> PersistedSettings {
+        var s = PersistedSettings()
+        s.mode = (mode == .adjusting) ? .running : mode
+        s.totalSeconds = totalSeconds
+        s.remainingSeconds = remainingSeconds
+        s.zenithFaceIdx = zenithFaceIdx
+        s.savedAtEpoch = Date().timeIntervalSince1970
+        s.bezelPresets = bezelPresets
+        s.theme = theme
+        s.motionVariant = motionVariant
+        s.scrollSound = scrollSound
+        s.scrollScaleEnabled = scrollScaleEnabled
+        s.presetSound = presetSound
+        s.alarmSound = alarmSound
+        s.soundMuted = soundMuted
+        s.wheelInverted = wheelInverted
+        s.idleDisplay = idleDisplay
+        s.sizePreset = sizePreset
+        s.windowLayer = windowLayer
+        s.hapticsEnabled = hapticsEnabled
+        s.windowX = windowOrigin?.0
+        s.windowY = windowOrigin?.1
+        return s
+    }
+
+    public func applySettings(_ s: PersistedSettings, nowEpoch: Double = Date().timeIntervalSince1970) {
+        if s.bezelPresets.count == 4 && s.bezelPresets.allSatisfy({ $0 >= Self.minMinutes && $0 <= Self.maxMinutes }) {
+            bezelPresets = s.bezelPresets
+        }
+        theme = s.theme
+        motionVariant = s.motionVariant
+        scrollSound = s.scrollSound
+        scrollScaleEnabled = s.scrollScaleEnabled
+        presetSound = s.presetSound
+        alarmSound = s.alarmSound
+        soundMuted = s.soundMuted
+        wheelInverted = s.wheelInverted
+        idleDisplay = s.idleDisplay
+        sizePreset = s.sizePreset
+        windowLayer = s.windowLayer
+        hapticsEnabled = s.hapticsEnabled
+
+        let clampedFace = max(0, min(3, s.zenithFaceIdx))
+        zenithFaceIdx = clampedFace
+        let startAngle = Double(-clampedFace * 90)
+        targetShellRollZ = startAngle
+        shellRollZ = startAngle
+        screenCounterZ = -startAngle
+
+        totalSeconds = max(60, min(Double(Self.maxMinutes * 60), s.totalSeconds))
+        var rem = max(0, s.remainingSeconds)
+        if s.mode == .running && s.savedAtEpoch > 0 {
+            let elapsed = max(0, nowEpoch - s.savedAtEpoch)
+            rem = max(0, rem - elapsed)
+        }
+        remainingSeconds = rem
+        fluidMinutes = max(1, rem / 60.0)
+
+        switch s.mode {
+        case .running:
+            mode = rem > 0 ? .running : .done
+        case .paused:
+            mode = rem > 0 ? .paused : .idle
+        case .done:
+            mode = .done
+        case .idle, .adjusting:
+            mode = .idle
+            remainingSeconds = Double(bezelPresets[zenithFaceIdx] * 60)
+            totalSeconds = remainingSeconds
+        }
+    }
+
+    public func updateCustomPreset(faceIdx: Int, minutes: Int) {
+        guard faceIdx >= 0 && faceIdx < 4 else { return }
+        let clamped = max(Self.minMinutes, min(Self.maxMinutes, minutes))
+        bezelPresets[faceIdx] = clamped
+        if mode == .idle && faceIdx == zenithFaceIdx {
+            totalSeconds = Double(clamped * 60)
+            remainingSeconds = totalSeconds
+            fluidMinutes = Double(clamped)
+        }
+        emit(.detentSnap(presetMin: clamped))
+        onSettingsChanged?()
+    }
+
+    public func resetDefaultPresets() {
+        bezelPresets = [30, 60, 5, 15]
+        if mode == .idle {
+            let zMin = bezelPresets[zenithFaceIdx]
+            totalSeconds = Double(zMin * 60)
+            remainingSeconds = totalSeconds
+            fluidMinutes = Double(zMin)
+        }
+        emit(.detentSnap(presetMin: 30))
+        onSettingsChanged?()
+    }
+
+    // MARK: - Unified Scroll Input (Hardware-Exact Mouse vs Trackpad!)
+    public func signedWheelDelta(rawDeltaY: Double) -> Double {
+        // Unified invariant across ALL cursor positions, screen locations, rotations, and hardware:
+        // Positive = increase (+), Negative = decrease (-).
+        // On AppKit macOS: scrolling wheel UP (classic) sends deltaY > 0!
+        // Let's keep standard = deltaY > 0 => +, inverted flips cleanly.
+        return wheelInverted ? -rawDeltaY : rawDeltaY
+    }
+
+    public func handleScroll(rawDeltaY: Double, isPreciseTrackpad: Bool, shiftHeld: Bool, now: Double) {
+        guard abs(rawDeltaY) > 0.05 else { return }
+        lockHintMessage = nil
+
+        let dt = now - lastWheelTime
+        lastWheelTime = now
+        updateScrollVelocity(absDelta: abs(rawDeltaY), dtSec: dt, isPrecise: isPreciseTrackpad)
+
+        let signed = signedWheelDelta(rawDeltaY: rawDeltaY)
+        if isPreciseTrackpad {
+            handleTrackpadFluid(signed: signed, now: now)
+        } else {
+            handleMouseWheelNotch(signed: signed, shiftHeld: shiftHeld, now: now)
+        }
+    }
+
+    private func updateScrollVelocity(absDelta: Double, dtSec: Double, isPrecise: Bool) {
+        if dtSec > 0.30 {
+            scrollVelocity = 0.08
+            return
+        }
+        let normScale = isPrecise ? 1800.0 : 120.0
+        let inst = min(1.0, (absDelta / max(0.012, dtSec)) / normScale)
+        scrollVelocity = scrollVelocity * 0.62 + inst * 0.38
+    }
+
+    public func computeAdaptiveDwellSec() -> Double {
+        let extra = pow(min(1.0, scrollVelocity), 1.15) * (Self.maxDetentDwellSec - Self.baseDetentDwellSec)
+        return Self.baseDetentDwellSec + extra
+    }
+
+    private func handleMouseWheelNotch(signed: Double, shiftHeld: Bool, now: Double) {
+        let dir = signed > 0 ? 1 : -1
+
+        if shiftHeld {
+            enterAdjustingMode(snapshotIfActive: true)
+            let cur = max(1, Int(round(remainingSeconds / 60.0)))
+            let dets = detentMinutes
+            let target: Int
+            if dir > 0 {
+                target = dets.first(where: { $0 > cur }) ?? dets.last ?? 60
+            } else {
+                target = dets.last(where: { $0 < cur }) ?? dets.first ?? 5
+            }
+            commitMinuteValue(target, dir: dir, subtleSound: false, now: now)
+            return
+        }
+
+        // Running (Locked) guard: 1st notch recoils, 2nd deliberate notch unlocks!
+        if mode == .running {
+            if let prev = mouseLockResist, prev.dir == dir, (now - prev.time) <= Self.mouseBreakoutWindowSec {
+                mouseLockResist = nil
+                clearScrollStrain()
+                enterAdjustingMode(snapshotIfActive: true)
+                emit(.keyUp(heavy: false))
+                emit(.hapticLevelChange)
+                scheduleAutoEngage(now: now)
+                return
+            }
+            mouseLockResist = (dir, now)
+            emit(.lockedRecoil)
+            emit(.hapticLevelChange)
+            targetStrainZ = Double(dir) * 5.2
+            showTension(0.5, now: now, decayAfter: 0.22)
+            showLockHint("LOCKED · 再拨一格破锁微调", now: now)
+            return
+        }
+
+        enterAdjustingMode(snapshotIfActive: true)
+        let cur = max(1, Int(round(remainingSeconds / 60.0)))
+        let onDetent = detentMinutes.contains(cur)
+
+        if onDetent {
+            if now < mouseDwellUntil {
+                emit(.strainTick)
+                targetStrainZ = Double(dir) * 4.4
+                showTension(0.45, now: now, decayAfter: 0.20)
+                scheduleAutoEngage(now: now)
+                return
+            }
+            if let prev = mouseDetentResist, prev.min == cur, prev.dir == dir, (now - prev.time) <= Self.mouseBreakoutWindowSec {
+                mouseDetentResist = nil
+                clearScrollStrain()
+                commitMinuteValue(cur + dir, dir: dir, subtleSound: false, now: now)
+                return
+            }
+            mouseDetentResist = (cur, dir, now)
+            emit(.lockedRecoil)
+            emit(.hapticTick)
+            targetStrainZ = Double(dir) * 5.2
+            showTension(0.60, now: now, decayAfter: 0.36)
+            scheduleAutoEngage(now: now)
+            return
+        }
+
+        mouseDetentResist = nil
+        commitMinuteValue(cur + dir, dir: dir, subtleSound: false, now: now)
+    }
+
+    private func handleTrackpadFluid(signed rawSigned: Double, now: Double) {
+        let signed = max(-55.0, min(55.0, rawSigned))
+        let dir = signed > 0 ? 1 : -1
+
+        // Filter tiny opposite-sign finger lift-off micro-jitter
+        if lastWheelDir != 0 && dir != lastWheelDir && abs(signed) < 2.4 && (now - lastWheelDirTime) < 0.12 {
+            return
+        }
+        if abs(signed) >= 2.4 {
+            lastWheelDir = dir
+            lastWheelDirTime = now
+        }
+
+        // Running (Locked) elastic deflection under fingers!
+        if mode == .running {
+            tpLockPushAccum += signed
+            let wakeThreshold = 66.0
+            let ratio = min(1.0, abs(tpLockPushAccum) / wakeThreshold)
+            let sign = tpLockPushAccum >= 0 ? 1.0 : -1.0
+            targetStrainZ = sign * ratio * 5.2
+            targetRatchetVisualAngle = sign * ratio * 8.0
+            showTension(ratio, now: now, decayAfter: 0.22)
+
+            if abs(tpLockPushAccum) < wakeThreshold {
+                emit(.strainTick)
+                return
+            }
+            clearScrollStrain()
+            enterAdjustingMode(snapshotIfActive: true)
+            emit(.keyUp(heavy: false))
+            emit(.hapticLevelChange)
+            scheduleAutoEngage(now: now)
+            return
+        }
+
+        enterAdjustingMode(snapshotIfActive: true)
+        let curInt = max(1, Int(round(remainingSeconds / 60.0)))
+        let onDetent = detentMinutes.contains(curInt)
+
+        // Velocity-adaptive detent dwell (base 0.2s, longer on fast flicks!)
+        if onDetent && now < tpDwellUntil {
+            let remRatio = max(0.18, min(0.85, 1.0 - (tpDwellUntil - now) / Self.maxDetentDwellSec))
+            targetStrainZ = Double(dir) * 3.4
+            targetRatchetVisualAngle = Double(dir) * 4.0
+            showTension(remRatio, now: now, decayAfter: 0.20)
+            emit(.strainTick)
+            scheduleAutoEngage(now: now)
+            return
+        }
+
+        if onDetent {
+            let escapeThreshold = 56.0
+            tpDetentEscapeAccum += signed
+            let ratio = min(1.0, abs(tpDetentEscapeAccum) / escapeThreshold)
+            let sign = tpDetentEscapeAccum >= 0 ? 1.0 : -1.0
+            targetStrainZ = sign * ratio * 5.0
+            targetRatchetVisualAngle = sign * ratio * 4.8
+            showTension(ratio, now: now, decayAfter: 0.21)
+
+            if ratio > 0.25 { emit(.strainTick) }
+
+            if abs(tpDetentEscapeAccum) >= escapeThreshold {
+                let escDir = tpDetentEscapeAccum >= 0 ? 1 : -1
+                clearScrollStrain()
+                commitMinuteValue(curInt + escDir, dir: escDir, subtleSound: true, now: now)
+            } else {
+                scheduleAutoEngage(now: now)
+            }
+            return
+        }
+
+        // Smooth 1:1 continuous direct-following between detents!
+        isTensionVisible = false
+        tensionRatio = 0
+        let pxPerMinute = 30.0
+        let prevInt = Int(round(fluidMinutes))
+        fluidMinutes = max(Double(Self.minMinutes), min(Double(Self.maxMinutes), fluidMinutes + signed / pxPerMinute))
+        let nextInt = Int(round(fluidMinutes))
+
+        targetRatchetVisualAngle = (fluidMinutes - Double(nextInt)) * 6.0
+
+        if nextInt != prevInt {
+            let stepDir = nextInt > prevInt ? 1 : -1
+            let target = prevInt + stepDir
+            fluidMinutes = Double(target)
+            if detentMinutes.contains(target) {
+                targetRatchetVisualAngle = 0
+            }
+            commitMinuteValue(target, dir: stepDir, subtleSound: true, now: now)
+        } else {
+            scheduleAutoEngage(now: now)
+        }
+    }
+
+    // MARK: - Minute Commit & Auto-Engage (with 0.5s Stillness Wait!)
+    private func enterAdjustingMode(snapshotIfActive: Bool) {
+        guard mode != .adjusting else { return }
+        if snapshotIfActive && (mode == .running || mode == .paused) {
+            undoSnapshot = UndoSnapshot(
+                mode: mode,
+                totalSeconds: totalSeconds,
+                remainingSeconds: remainingSeconds,
+                zenithFaceIdx: zenithFaceIdx
+            )
+        } else {
+            undoSnapshot = nil
+            undoLabel = nil
+        }
+        let startMin = (mode == .idle)
+            ? bezelPresets[zenithFaceIdx]
+            : max(1, Int(round(remainingSeconds / 60.0)))
+        mode = .adjusting
+        remainingSeconds = Double(startMin * 60)
+        totalSeconds = remainingSeconds
+        fluidMinutes = Double(startMin)
+    }
+
+    private func computeHarmonicScaleIdx(minuteVal: Int, dir: Int, now: Double) -> Int {
+        if (now - lastStepCommitTime) > 0.82 {
+            scrollStreak = 0
+        } else {
+            scrollStreak = max(-3, min(8, scrollStreak + dir))
+        }
+        lastStepCommitTime = now
+
+        let sorted = sortedKeyGears
+        let zoneBase: Int
+        if minuteVal <= sorted[0] { zoneBase = 1 }
+        else if minuteVal <= sorted[1] { zoneBase = 2 }
+        else if minuteVal <= sorted[2] { zoneBase = 3 }
+        else { zoneBase = 4 }
+
+        return max(0, min(12, zoneBase + scrollStreak))
+    }
+
+    @discardableResult
+    public func commitMinuteValue(_ nextMin: Int, dir: Int, subtleSound: Bool, now: Double) -> Bool {
+        let clamped = max(Self.minMinutes, min(Self.maxMinutes, nextMin))
+        let prevMin = max(1, Int(round(remainingSeconds / 60.0)))
+        if clamped == prevMin {
+            targetStrainZ = Double(dir) * 3.5
+            strainDecayDeadline = now + 0.11
+            emit(.lockedRecoil)
+            emit(.hapticLevelChange)
+            return false
+        }
+
+        remainingSeconds = Double(clamped * 60)
+        totalSeconds = remainingSeconds
+        fluidMinutes = Double(clamped)
+
+        let isDetent = detentMinutes.contains(clamped)
+        let bezelIdx = bezelPresets.firstIndex(of: clamped)
+
+        if isDetent {
+            let dwell = computeAdaptiveDwellSec()
+            tpDwellUntil = now + dwell
+            mouseDwellUntil = now + dwell
+            tpDetentEscapeAccum = 0
+            scrollStreak = 0
+            lastStepCommitTime = now
+            if let idx = bezelIdx {
+                rotateBezelToZenith(faceIdx: idx, withSound: false)
+            }
+            emit(.detentSnap(presetMin: clamped))
+            emit(.hapticAlignment)
+            triggerDigitBump(isDetent: true, now: now)
+        } else {
+            let scaleIdx = computeHarmonicScaleIdx(minuteVal: clamped, dir: dir, now: now)
+            emit(.toothTick(dir: dir, subtle: subtleSound, scaleIdx: scaleIdx))
+            emit(.hapticTick)
+            triggerDigitBump(isDetent: false, now: now)
+            targetStrainZ = Double(dir) * (motionVariant == .tightAll ? 0.8 : 1.3)
+            strainDecayDeadline = now + 0.07
+        }
+
+        scheduleAutoEngage(now: now)
+        return true
+    }
+
+    public func stepMinuteByKeyboard(dir: Int, now: Double) {
+        enterAdjustingMode(snapshotIfActive: true)
+        let cur = max(1, Int(round(remainingSeconds / 60.0)))
+        commitMinuteValue(cur + dir, dir: dir, subtleSound: false, now: now)
+    }
+
+    private func scheduleAutoEngage(now: Double) {
+        engageSweepStartAt = now + Self.engageIdleWaitSec
+        engageDeadlineAt = engageSweepStartAt + Self.engageSweepSec
+        isLockArcSweeping = false
+        lockArcProgress = 0
+    }
+
+    public func cancelAutoEngage() {
+        engageSweepStartAt = 0
+        engageDeadlineAt = 0
+        isLockArcSweeping = false
+        lockArcProgress = 0
+    }
+
+    // MARK: - Bezel Face Rotation & Running-State Double-Click Protection
+    public func shortestAngleDelta(faceIdx: Int) -> Double {
+        let desired = Double(((-faceIdx * 90) % 360 + 360) % 360)
+        let currentMod = (targetShellRollZ.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        var d = desired - currentMod
+        if d > 180 { d -= 360 }
+        if d <= -180 { d += 360 }
+        return d
+    }
+
+    public func rotateBezelToZenith(faceIdx: Int, withSound: Bool) {
+        guard faceIdx >= 0 && faceIdx < 4 else { return }
+        let delta = shortestAngleDelta(faceIdx: faceIdx)
+        targetShellRollZ += delta
+        let doubleTurn = abs(delta) >= 179
+        if motionVariant == .tightAll {
+            bounceVelY = (abs(delta) < 1) ? -0.6 : -1.1
+        } else {
+            bounceVelY = (abs(delta) < 1) ? -1.4 : (doubleTurn ? -2.6 : -2.0)
+        }
+        zenithFaceIdx = faceIdx
+        if withSound {
+            emit(.bezelEngage(doubleTurn: doubleTurn, presetMin: bezelPresets[faceIdx]))
+            emit(.hapticAlignment)
+        }
+    }
+
+    public func engageGearMinutes(_ targetMin: Int, explicitFaceIdx: Int? = nil, now: Double) {
+        cancelAutoEngage()
+        clearScrollStrain()
+        lockHintMessage = nil
+
+        let faceIdx = explicitFaceIdx ?? bezelPresets.firstIndex(of: targetMin)
+
+        if mode == .running || mode == .paused {
+            undoSnapshot = UndoSnapshot(
+                mode: mode,
+                totalSeconds: totalSeconds,
+                remainingSeconds: remainingSeconds,
+                zenithFaceIdx: zenithFaceIdx
+            )
+            undoHideAt = now + 4.4
+            undoLabel = "\(String(format: "%02d", targetMin)):00"
+        } else {
+            undoSnapshot = nil
+            undoLabel = nil
+        }
+
+        totalSeconds = Double(targetMin * 60)
+        remainingSeconds = totalSeconds
+        fluidMinutes = Double(targetMin)
+        mode = .running
+
+        if let idx = faceIdx {
+            rotateBezelToZenith(faceIdx: idx, withSound: true)
+        } else {
+            bounceVelY = motionVariant == .tightAll ? -0.9 : -2.0
+            emit(.detentSnap(presetMin: targetMin))
+            emit(.hapticAlignment)
+        }
+
+        triggerDigitBump(isDetent: true, now: now)
+        onSettingsChanged?()
+    }
+
+    public func handleBezelClick(faceIdx: Int, now: Double) {
+        guard faceIdx >= 0 && faceIdx < 4 else { return }
+        let targetMin = bezelPresets[faceIdx]
+
+        if mode == .running {
+            if let prev = lastLockedBezelClick, prev.faceIdx == faceIdx, (now - prev.time) <= Self.doubleClickWindowSec {
+                lastLockedBezelClick = nil
+                engageGearMinutes(targetMin, explicitFaceIdx: faceIdx, now: now)
+                return
+            }
+
+            // First click while locked -> recoil + double-click hint!
+            lastLockedBezelClick = (faceIdx, now)
+            emit(.lockedRecoil)
+            emit(.hapticLevelChange)
+            let d = shortestAngleDelta(faceIdx: faceIdx)
+            let dir: Double = abs(d) < 0.1 ? 1.0 : (d > 0 ? 1.0 : -1.0)
+            targetStrainZ = dir * 6.5
+            strainDecayDeadline = now + 0.13
+            lockFlashedFaceIdx = faceIdx
+            lockFlashClearAt = now + 0.24
+
+            let same = (faceIdx == zenithFaceIdx) && (Int(round(totalSeconds / 60.0)) == targetMin)
+            let mStr = String(format: "%02d", targetMin)
+            showLockHint(same ? "LOCKED \(mStr)M · 双击重开" : "LOCKED · 双击切至 \(mStr)M", now: now)
+            return
+        }
+
+        lastLockedBezelClick = nil
+        engageGearMinutes(targetMin, explicitFaceIdx: faceIdx, now: now)
+    }
+
+    // MARK: - Top Plunger & Center Push-Clutch (Two-Stage Downstroke -> Upstroke!)
+    public func pressClutchDown() {
+        guard !isClutchPressed else { return }
+        isClutchPressed = true
+        targetPressDepth = 1.0
+        emit(.keyDown(heavy: true))
+        emit(.hapticTick)
+    }
+
+    public func cancelClutchPressWithoutToggle() {
+        isClutchPressed = false
+        targetPressDepth = 0.0
+    }
+
+    public func releaseClutchAndToggle(now: Double) {
+        isClutchPressed = false
+        targetPressDepth = 0.0
+        clearScrollStrain()
+        lockHintMessage = nil
+        undoSnapshot = nil
+        undoLabel = nil
+
+        switch mode {
+        case .done:
+            mode = .idle
+            let zMin = bezelPresets[zenithFaceIdx]
+            totalSeconds = Double(zMin * 60)
+            remainingSeconds = totalSeconds
+            emit(.plungerPop)
+            emit(.hapticTick)
+            bounceVelY = -1.8
+        case .adjusting:
+            cancelAutoEngage()
+            let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(remainingSeconds / 60.0))))
+            totalSeconds = Double(finalMin * 60)
+            remainingSeconds = totalSeconds
+            mode = .running
+            emit(.plungerPop)
+            emit(.hapticAlignment)
+            bounceVelY = -1.6
+        case .idle:
+            let zMin = bezelPresets[zenithFaceIdx]
+            totalSeconds = Double(zMin * 60)
+            remainingSeconds = totalSeconds
+            fluidMinutes = Double(zMin)
+            mode = .running
+            emit(.plungerPop)
+            emit(.hapticAlignment)
+            bounceVelY = -1.8
+        case .running:
+            // Plunge top mechanical locking pin DOWN into housing to pause!
+            mode = .paused
+            emit(.plungerInsert)
+            emit(.hapticLevelChange)
+            bounceVelY = 2.6
+        case .paused:
+            // Spring-eject top plunger UP to resume!
+            mode = .running
+            emit(.plungerPop)
+            emit(.hapticAlignment)
+            bounceVelY = -2.2
+        }
+        onSettingsChanged?()
+    }
+
+    // MARK: - Keyboard 1-4 Physical Keycap Downstroke / Upstroke
+    public func keyGearDown(index: Int, now: Double) {
+        guard index >= 0 && index < 4 else { return }
+        guard !pressedKeyIndices.contains(index) else { return }
+        pressedKeyIndices.insert(index)
+        emit(.keyDown(heavy: false))
+        emit(.hapticTick)
+
+        let targetMin = sortedKeyGears[index]
+        let curMin = Int(round(totalSeconds / 60.0))
+        if mode == .running && curMin == targetMin {
+            bounceVelY = -1.8
+            triggerDigitBump(isDetent: true, now: now)
+        } else {
+            engageGearMinutes(targetMin, now: now)
+        }
+    }
+
+    public func keyGearUp(index: Int) {
+        guard pressedKeyIndices.remove(index) != nil else { return }
+        emit(.keyUp(heavy: false))
+    }
+
+    public func releaseAllHeldKeys() {
+        pressedKeyIndices.removeAll()
+        isClutchPressed = false
+        targetPressDepth = 0
+    }
+
+    // MARK: - Undo & Utility Actions
+    public func performUndo() {
+        guard let snap = undoSnapshot else { return }
+        cancelAutoEngage()
+        clearScrollStrain()
+        lockHintMessage = nil
+        undoSnapshot = nil
+        undoLabel = nil
+
+        mode = snap.mode
+        totalSeconds = snap.totalSeconds
+        remainingSeconds = snap.remainingSeconds
+        fluidMinutes = max(1, snap.remainingSeconds / 60.0)
+        rotateBezelToZenith(faceIdx: snap.zenithFaceIdx, withSound: false)
+        emit(.keyUp(heavy: true))
+        emit(.hapticTick)
+        onSettingsChanged?()
+    }
+
+    public func returnToNeutral() {
+        cancelAutoEngage()
+        clearScrollStrain()
+        lockHintMessage = nil
+        undoSnapshot = nil
+        undoLabel = nil
+        mode = .idle
+        let zMin = bezelPresets[zenithFaceIdx]
+        totalSeconds = Double(zMin * 60)
+        remainingSeconds = totalSeconds
+        emit(.plungerPop)
+        onSettingsChanged?()
+    }
+
+    public func triggerTest4Seconds() {
+        cancelAutoEngage()
+        clearScrollStrain()
+        lockHintMessage = nil
+        undoSnapshot = nil
+        undoLabel = nil
+        let shortFaceIdx = bezelPresets.enumerated().min(by: { $0.element < $1.element })?.offset ?? 2
+        totalSeconds = Double(bezelPresets[shortFaceIdx] * 60)
+        remainingSeconds = 4.0
+        mode = .running
+        rotateBezelToZenith(faceIdx: shortFaceIdx, withSound: false)
+        emit(.toothTick(dir: 1, subtle: false, scaleIdx: 4))
+    }
+
+    // MARK: - Frame Step (60Hz Physics + Countdown + Debounced Lock Arc)
+    public func stepFrame(dt rawDt: Double, now: Double, nowDate: Date = Date()) {
+        let dt = min(0.05, max(0.001, rawDt))
+
+        // 1. Wall clock update (1Hz)
+        if now - lastWallClockRefresh >= 0.5 {
+            lastWallClockRefresh = now
+            refreshWallClock(nowDate: nowDate)
+        }
+
+        // 2. Countdown timer progression
+        if mode == .running {
+            remainingSeconds = max(0, remainingSeconds - dt)
+            if remainingSeconds <= 0 {
+                remainingSeconds = 0
+                mode = .done
+                clearScrollStrain()
+                emit(.alarmComplete)
+                emit(.hapticAlignment)
+                bounceVelY = -4.2
+                onSettingsChanged?()
+            }
+        }
+
+        // 3. Auto-engage 0.5s stillness wait -> 0.72s sweep
+        if mode == .adjusting && engageDeadlineAt > 0 {
+            if now >= engageDeadlineAt {
+                let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(remainingSeconds / 60.0))))
+                totalSeconds = Double(finalMin * 60)
+                remainingSeconds = totalSeconds
+                fluidMinutes = Double(finalMin)
+                mode = .running
+                cancelAutoEngage()
+                clearScrollStrain()
+                emit(.clutchLock)
+                emit(.hapticAlignment)
+                if undoSnapshot != nil {
+                    undoHideAt = now + 4.4
+                    undoLabel = "\(String(format: "%02d", finalMin)):00"
+                }
+                onSettingsChanged?()
+            } else if now >= engageSweepStartAt {
+                isLockArcSweeping = true
+                lockArcProgress = min(1.0, (now - engageSweepStartAt) / Self.engageSweepSec)
+            } else {
+                isLockArcSweeping = false
+                lockArcProgress = 0
+            }
+        }
+
+        // 4. Time-based automatic cleanup of transient strain/hints/flashes
+        if strainDecayDeadline > 0 && now >= strainDecayDeadline {
+            strainDecayDeadline = 0
+            targetStrainZ = 0
+            targetRatchetVisualAngle = 0
+            isTensionVisible = false
+            tensionRatio = 0
+            tpDetentEscapeAccum *= 0.25
+            tpLockPushAccum = 0
+        }
+        if lockHintHideAt > 0 && now >= lockHintHideAt {
+            lockHintHideAt = 0
+            lockHintMessage = nil
+        }
+        if undoHideAt > 0 && now >= undoHideAt {
+            undoHideAt = 0
+            undoSnapshot = nil
+            undoLabel = nil
+        }
+        if lockFlashClearAt > 0 && now >= lockFlashClearAt {
+            lockFlashClearAt = 0
+            lockFlashedFaceIdx = nil
+        }
+        if digitBumpClearAt > 0 && now >= digitBumpClearAt {
+            digitBumpClearAt = 0
+            digitBumpState = 0
+        }
+
+        // 5. Smooth Mechanical Springs
+        let lerp: (Double, Double, Double) -> Double = { a, b, f in a + (b - a) * min(1.0, f * dt * 60.0) }
+        hoverTiltX = lerp(hoverTiltX, targetHoverX, 0.16)
+        hoverTiltY = lerp(hoverTiltY, targetHoverY, 0.16)
+        dragSwayZ = lerp(dragSwayZ, targetDragSwayZ, 0.18)
+        dragLift = lerp(dragLift, targetDragLift, 0.20)
+        strainZ = lerp(strainZ, targetStrainZ, 0.30)
+        pressDepth = lerp(pressDepth, targetPressDepth, 0.42)
+        ratchetVisualAngle = lerp(ratchetVisualAngle, targetRatchetVisualAngle, 0.30)
+
+        // Motion Variant A (Tight All) vs Variant B (Steady Text, Weighted Outer)
+        let stiffness: Double = (motionVariant == .tightAll) ? 920.0 : 360.0
+        let damping: Double   = (motionVariant == .tightAll) ? 58.0  : 22.0
+        let rForce = (targetShellRollZ - shellRollZ) * stiffness
+        shellVelZ = (shellVelZ + rForce * dt) * exp(-damping * dt)
+        shellRollZ += shellVelZ * dt
+        if abs(targetShellRollZ - shellRollZ) < 0.08 && abs(shellVelZ) < 0.4 {
+            shellRollZ = targetShellRollZ
+            shellVelZ = 0
+        }
+        // Center text & dial always rock-steady upright (0° wobble!)
+        screenCounterZ = -shellRollZ
+
+        // Crisp vertical micro-rebound
+        let bForce = (0 - bounceY) * 460.0
+        bounceVelY = (bounceVelY + bForce * dt) * exp(-36.0 * dt)
+        bounceY += bounceVelY * dt
+        if abs(bounceY) < 0.05 && abs(bounceVelY) < 0.2 {
+            bounceY = 0
+            bounceVelY = 0
+        }
+    }
+
+    // MARK: - Internal Helpers
+    public func clearScrollStrain() {
+        strainDecayDeadline = 0
+        targetStrainZ = 0
+        targetRatchetVisualAngle = 0
+        tpDetentEscapeAccum = 0
+        tpLockPushAccum = 0
+        mouseDetentResist = nil
+        mouseLockResist = nil
+        isTensionVisible = false
+        tensionRatio = 0
+    }
+
+    private func showTension(_ ratio: Double, now: Double, decayAfter: Double) {
+        isTensionVisible = true
+        tensionRatio = max(0, min(1, ratio))
+        strainDecayDeadline = now + decayAfter
+    }
+
+    private func showLockHint(_ msg: String, now: Double) {
+        lockHintMessage = msg
+        lockHintHideAt = now + 2.2
+    }
+
+    private func triggerDigitBump(isDetent: Bool, now: Double) {
+        digitBumpState = isDetent ? 2 : 1
+        digitBumpClearAt = now + 0.14
+    }
+
+    private func refreshWallClock(nowDate: Date) {
+        let comps = Calendar.current.dateComponents([.hour, .minute, .second], from: nowDate)
+        wallHour = comps.hour ?? 0
+        wallMinute = comps.minute ?? 0
+        wallSecond = comps.second ?? 0
+    }
+
+    private func emit(_ effect: EngineEffect) {
+        onEffect?(effect)
+    }
+}
