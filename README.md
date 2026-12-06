@@ -62,8 +62,10 @@
 | **键盘盲操** | 点击表盘聚焦后按 `1–4` / `↑ ↓` / `Esc` | `1–4` 对应 4 个预设（`∞` 永远在最大档）；`Shift + 滚轮` 跨预设跳档 |
 | **顶栏控制中心** | 点击菜单栏时间（如 `● 14:59`）或右键表盘 | 切换桌面层/悬浮层、6 款主题、三通道音色与自定义 4 边预设 |
 
+## 原生顶栏控制中心（浅色 / 深色完整设置项）
+
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Linkage 主界面与三通道音色控制台" width="100%" />
+  <img src="docs/assets/preferences-macos.png" alt="Linkage macOS 原生顶栏完整设置页（浅色与深色模式）" width="100%" />
 </p>
 
 ## 安装与运行
