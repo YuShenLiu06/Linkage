@@ -1,0 +1,977 @@
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  background: #0a0b0d;
+  color: #f4f4f5;
+}
+
+/* ============================================================
+   macOS DESKTOP STAGE
+   ============================================================ */
+.desktop-stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  transition: background 0.45s ease;
+}
+
+.desktop-stage[data-wallpaper="obsidian-grid"] {
+  background-color: #0b0d10;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0),
+    radial-gradient(ellipse 75% 60% at 50% 42%, rgba(36, 44, 54, 0.45), transparent 72%);
+  background-size: 20px 20px, 100% 100%;
+}
+
+.desktop-stage[data-wallpaper="sequoia-dark"] {
+  background:
+    radial-gradient(ellipse 85% 65% at 18% 22%, rgba(28, 60, 78, 0.62), transparent 62%),
+    radial-gradient(ellipse 75% 60% at 82% 76%, rgba(88, 42, 32, 0.44), transparent 60%),
+    linear-gradient(155deg, #090e14 0%, #111b23 50%, #161418 100%);
+}
+
+.desktop-stage[data-wallpaper="studio-light"] {
+  background:
+    radial-gradient(ellipse 80% 65% at 22% 18%, rgba(212, 220, 226, 0.8), transparent 65%),
+    linear-gradient(155deg, #e5e7eb 0%, #edf0f2 52%, #e2e4e6 100%);
+  color: #18181b;
+}
+
+/* macOS Menu Bar */
+.mac-menubar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 28px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: rgba(14, 16, 20, 0.56);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: rgba(244, 244, 245, 0.86);
+  z-index: 100;
+}
+
+.desktop-stage[data-wallpaper="studio-light"] .mac-menubar {
+  background: rgba(255, 255, 255, 0.65);
+  border-bottom-color: rgba(0, 0, 0, 0.08);
+  color: rgba(24, 24, 27, 0.86);
+}
+
+.menubar-left, .menubar-right { display: flex; align-items: center; gap: 12px; }
+.menubar-brand { font-family: var(--font-mono); font-weight: 700; letter-spacing: 0.04em; font-size: 11px; }
+.menubar-muted { opacity: 0.58; font-weight: 400; }
+
+.menubar-telemetry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  background: rgba(255, 255, 255, 0.07);
+  font-variant-numeric: tabular-nums;
+}
+.desktop-stage[data-wallpaper="studio-light"] .menubar-telemetry {
+  background: rgba(24, 24, 27, 0.07);
+}
+
+.led-dot {
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: #71717a;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.led-dot.engaged { background: var(--signal); box-shadow: 0 0 7px var(--signal-glow); }
+.led-dot.paused  { background: #eab308; }
+.led-dot.done    { background: #ef4444; box-shadow: 0 0 7px rgba(239, 68, 68, 0.8); }
+
+/* ============================================================
+   PROTOTYPE THEME SWITCHER & LAB BAR (Outside widget)
+   ============================================================ */
+.top-lab-bar {
+  position: fixed;
+  top: 40px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 90;
+}
+
+.theme-ribbon {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgba(16, 18, 22, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.desktop-stage[data-wallpaper="studio-light"] .theme-ribbon {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(24, 24, 27, 0.1);
+}
+
+.theme-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(244, 244, 245, 0.65);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.desktop-stage[data-wallpaper="studio-light"] .theme-tab { color: rgba(24, 24, 27, 0.62); }
+.theme-tab:hover { color: #ffffff; background: rgba(255, 255, 255, 0.06); }
+.desktop-stage[data-wallpaper="studio-light"] .theme-tab:hover { color: #09090b; background: rgba(0, 0, 0, 0.04); }
+
+.theme-tab.active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-weight: 600;
+}
+.desktop-stage[data-wallpaper="studio-light"] .theme-tab.active {
+  background: #18181b;
+  border-color: #18181b;
+  color: #ffffff;
+}
+
+.swatch {
+  width: 7px; height: 7px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.lab-right-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lab-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(16, 18, 22, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: rgba(244, 244, 245, 0.88);
+  padding: 6px 11px;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.desktop-stage[data-wallpaper="studio-light"] .lab-btn {
+  background: rgba(255, 255, 255, 0.84);
+  border-color: rgba(24, 24, 27, 0.12);
+  color: #18181b;
+}
+.lab-btn:hover { background: rgba(34, 38, 46, 0.86); }
+.desktop-stage[data-wallpaper="studio-light"] .lab-btn:hover { background: #ffffff; }
+
+.device-badge {
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  background: rgba(16, 18, 22, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(228, 228, 231, 0.72);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.desktop-stage[data-wallpaper="studio-light"] .device-badge {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(24, 24, 27, 0.08);
+  color: rgba(24, 24, 27, 0.7);
+}
+
+/* Lab Settings Drawer */
+.lab-drawer {
+  position: fixed;
+  top: 82px;
+  right: 16px;
+  width: 296px;
+  padding: 14px 15px;
+  border-radius: 10px;
+  background: rgba(14, 16, 20, 0.88);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.52);
+  color: rgba(244, 244, 245, 0.92);
+  font-size: 11.5px;
+  z-index: 88;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.desktop-stage[data-wallpaper="studio-light"] .lab-drawer {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(24, 24, 27, 0.1);
+  color: #18181b;
+}
+.lab-drawer.open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+
+.lab-section { padding: 9px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.desktop-stage[data-wallpaper="studio-light"] .lab-section { border-bottom-color: rgba(24, 24, 27, 0.08); }
+.lab-section:first-child { padding-top: 0; }
+.lab-section:last-child { border-bottom: none; padding-bottom: 0; }
+
+.lab-label { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.65; margin-bottom: 6px; }
+
+.seg-group {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.desktop-stage[data-wallpaper="studio-light"] .seg-group { background: rgba(24, 24, 27, 0.06); }
+
+.seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.68;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 5px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.14s ease, opacity 0.14s ease;
+}
+.seg-btn.active { background: rgba(255, 255, 255, 0.16); opacity: 1; font-weight: 600; }
+.desktop-stage[data-wallpaper="studio-light"] .seg-btn.active { background: #18181b; color: #ffffff; }
+
+.lab-row { display: flex; gap: 6px; margin-top: 4px; }
+.lab-action-btn {
+  flex: 1;
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  border-radius: 5px;
+  padding: 5px 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.desktop-stage[data-wallpaper="studio-light"] .lab-action-btn {
+  border-color: rgba(24, 24, 27, 0.12);
+  background: rgba(24, 24, 27, 0.04);
+}
+.lab-action-btn:hover { background: rgba(255, 255, 255, 0.14); }
+
+/* Custom Preset Inputs inside Lab Drawer */
+.preset-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.preset-input-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.preset-input-box span {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  opacity: 0.56;
+}
+
+.preset-num-input {
+  width: 100%;
+  padding: 5px 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.preset-num-input:focus {
+  border-color: var(--signal);
+  background: rgba(255, 255, 255, 0.11);
+}
+.desktop-stage[data-wallpaper="studio-light"] .preset-num-input {
+  border-color: rgba(24, 24, 27, 0.16);
+  background: rgba(24, 24, 27, 0.04);
+}
+
+.lab-drawer {
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+}
+
+/* ============================================================
+   THE MECHANICAL LINKAGE INSTRUMENT (GEEK MINIMALIST)
+   ============================================================ */
+.widget-anchor {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  transform: translate3d(-50%, -50%, 0);
+  perspective: 900px;
+  z-index: 30;
+  touch-action: none;
+}
+
+/* Main Physical Chassis Motion Wrapper */
+.widget-motion {
+  position: relative;
+  width: var(--widget-size);
+  height: var(--widget-size);
+  transform-style: preserve-3d;
+  will-change: transform;
+  cursor: grab;
+  outline: none;
+}
+.widget-anchor.dragging .widget-motion { cursor: grabbing; }
+
+/* Focus hairline halo */
+.widget-motion:focus .cube-shell,
+.widget-motion:focus-visible .cube-shell {
+  box-shadow:
+    0 0 0 1.5px var(--signal),
+    inset 0 1px 0 var(--chassis-rim-hi),
+    inset 0 -1.5px 3px var(--chassis-rim-lo),
+    0 14px 32px -12px rgba(0, 0, 0, 0.42);
+}
+
+/* ============================================================
+   TOP 12-O'CLOCK MECHANICAL LOCKING PLUNGER (Refined Metallic Finish)
+   ============================================================ */
+.plunger-assembly {
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 14;
+  cursor: pointer;
+}
+
+/* Sleek anodized guide collar flush with top housing */
+.plunger-collar {
+  position: absolute;
+  top: 11px;
+  width: 24px;
+  height: 5px;
+  border-radius: 2.5px 2.5px 1px 1px;
+  background: var(--plunger-collar-bg);
+  border: 1px solid var(--chassis-border);
+  border-bottom: none;
+  pointer-events: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Moving Plunger Assembly */
+.plunger-rod {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateY(0px);
+  will-change: transform;
+  transition: transform 0.15s cubic-bezier(0.22, 1.12, 0.36, 1);
+  pointer-events: none;
+}
+
+/* Machined Metallic Cap matching theme (subtle chamfer, no harsh plastic glow) */
+.plunger-cap {
+  width: 20px;
+  height: 5px;
+  border-radius: 2px 2px 1px 1px;
+  background: var(--plunger-cap-idle);
+  border: 1px solid var(--chassis-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition: background 0.18s ease, box-shadow 0.18s ease, width 0.18s ease, border-color 0.18s ease;
+}
+
+/* Satin fluted metallic stem (harmonious with body on BOTH light & dark wallpapers!) */
+.plunger-stem {
+  width: 9px;
+  height: 7px;
+  background: var(--plunger-stem-bg);
+  border-left: 1px solid rgba(0, 0, 0, 0.35);
+  border-right: 1px solid rgba(0, 0, 0, 0.35);
+}
+
+/* Locking bolt tip that visibly wedges into top housing when paused */
+.plunger-bolt-tip {
+  width: 9px;
+  height: 5px;
+  clip-path: polygon(0 0, 100% 0, 76% 100%, 24% 100%);
+  background: var(--signal);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.14s ease, transform 0.15s ease;
+}
+
+/* Recessed mechanical gate recess when pin inserts */
+.plunger-gate-slot {
+  position: absolute;
+  top: 14px;
+  width: 24px;
+  height: 9px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.68) 0%, rgba(0, 0, 0, 0.16) 100%);
+  border: 1px solid transparent;
+  border-top: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.widget-anchor.zenith-aligned .plunger-cap {
+  background: var(--plunger-cap-active);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 0 8px var(--signal-glow);
+}
+
+.widget-anchor.custom-ratchet .plunger-cap {
+  width: 14px;
+  background: var(--plunger-cap-idle);
+  border-color: var(--chassis-border);
+}
+
+.widget-anchor.clutch-pressed .plunger-rod {
+  transform: translateY(5px);
+  transition-duration: 0.055s;
+}
+
+/* PAUSED = PLUNGER INSERTED DOWNWARD INTO HOUSING */
+.widget-anchor.paused .plunger-rod {
+  transform: translateY(9px);
+}
+.widget-anchor.paused .plunger-cap {
+  width: 22px;
+  background: var(--plunger-cap-active);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 0 10px var(--signal-glow);
+}
+.widget-anchor.paused .plunger-bolt-tip {
+  opacity: 0.95;
+  transform: translateY(0px);
+}
+.widget-anchor.paused .plunger-collar {
+  border-color: var(--signal);
+}
+.widget-anchor.paused .plunger-gate-slot {
+  opacity: 1;
+  border-color: var(--signal-soft);
+}
+
+/* Top bezel number subtly yields downward for inserted bolt */
+.widget-anchor.paused .bezel-face.is-zenith {
+  transform: translateX(-50%) translateY(4px);
+}
+.widget-anchor.paused .bezel-face.is-zenith .bezel-face-label {
+  opacity: 0.65;
+}
+
+/* Rotating CNC Housing — Clean Mac Ambient Shadow (NO protruding bottom rim or dark oval blob!) */
+.cube-shell-wrapper {
+  position: relative;
+  width: var(--widget-size);
+  height: var(--widget-size);
+  transform-style: preserve-3d;
+  will-change: transform;
+  z-index: 2;
+}
+
+.cube-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--chassis-radius);
+  background: var(--chassis-bg);
+  border: 1px solid var(--chassis-border);
+  box-shadow:
+    inset 0 1px 0 var(--chassis-rim-hi),
+    inset 0 -1.5px 3px var(--chassis-rim-lo),
+    0 14px 30px -12px rgba(0, 0, 0, 0.44),
+    0 3px 10px -3px rgba(0, 0, 0, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow 0.2s ease, background 0.35s ease, border-color 0.35s ease;
+}
+
+.desktop-stage[data-wallpaper="studio-light"] .cube-shell {
+  box-shadow:
+    inset 0 1px 0 var(--chassis-rim-hi),
+    inset 0 -1.5px 3px var(--chassis-rim-lo),
+    0 12px 26px -12px rgba(15, 23, 42, 0.22),
+    0 2px 8px -2px rgba(15, 23, 42, 0.12);
+}
+
+.widget-anchor.dragging .cube-shell {
+  box-shadow:
+    inset 0 1px 0 var(--chassis-rim-hi),
+    inset 0 -1.5px 3px var(--chassis-rim-lo),
+    0 26px 46px -14px rgba(0, 0, 0, 0.42),
+    0 8px 18px -4px rgba(0, 0, 0, 0.2);
+}
+
+/* Subtle CNC hairline corner alignment marks (geek instrument detail) */
+.corner-screw {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--chassis-border);
+  pointer-events: none;
+}
+.corner-screw.tl { top: 14px; left: 14px; }
+.corner-screw.tr { top: 14px; right: 14px; }
+.corner-screw.bl { bottom: 14px; left: 14px; }
+.corner-screw.br { bottom: 14px; right: 14px; }
+
+/* ============================================================
+   4 ENGRAVED BEZEL PRESET EDGES (05 / 15 / 30 / 60)
+   ============================================================ */
+.bezel-face {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 8px;
+  z-index: 4;
+  transition: background 0.14s ease;
+}
+
+.bezel-face[data-edge="0"] { top: 3px; left: 50%; transform: translateX(-50%); width: 58px; height: 28px; }
+.bezel-face[data-edge="1"] { right: 3px; top: 50%; transform: translateY(-50%); width: 28px; height: 58px; }
+.bezel-face[data-edge="2"] { bottom: 3px; left: 50%; transform: translateX(-50%); width: 58px; height: 28px; }
+.bezel-face[data-edge="3"] { left: 3px; top: 50%; transform: translateY(-50%); width: 28px; height: 58px; }
+
+.bezel-face:hover { background: var(--bezel-hover-bg); }
+
+.bezel-face-label {
+  font-family: var(--font-mono);
+  font-size: calc(var(--widget-size) * 0.062);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--bezel-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  will-change: transform;
+  transition: color 0.16s ease, text-shadow 0.16s ease;
+  pointer-events: none;
+}
+
+.bezel-face:hover .bezel-face-label { color: var(--bezel-text-hover); }
+
+.bezel-face.is-zenith .bezel-face-label {
+  color: var(--bezel-text-zenith);
+  font-weight: 700;
+  text-shadow: 0 0 10px var(--signal-glow);
+}
+
+.bezel-face.lock-flash { background: var(--signal-soft); }
+.bezel-face.lock-flash .bezel-face-label { color: var(--signal); }
+
+/* ============================================================
+   RECESSED CIRCULAR MATTE OLED DIAL (60-TOOTH RATCHET RING)
+   ============================================================ */
+.dial-recess {
+  position: relative;
+  width: var(--dial-size);
+  height: var(--dial-size);
+  border-radius: 50%;
+  background: var(--dial-bg);
+  box-shadow:
+    0 1px 0 var(--chassis-rim-hi),
+    inset 0 2px 7px rgba(0, 0, 0, 0.92),
+    inset 0 0 0 1.5px var(--dial-ring-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  z-index: 5;
+  transition: transform 0.08s ease;
+}
+
+/* Physical Push-Clutch Center Dial Depression */
+.widget-anchor.clutch-pressed .dial-recess {
+  transform: scale(0.965);
+  box-shadow:
+    0 0 0 var(--chassis-rim-hi),
+    inset 0 4px 12px rgba(0, 0, 0, 0.98),
+    inset 0 0 0 1.5px var(--signal);
+}
+
+.dial-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  transition: opacity 0.25s ease;
+}
+.widget-anchor.paused .dial-screen { opacity: 0.56; }
+
+.dial-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* 60-tooth precision tick ring rotates 1:1 with trackpad fluid scrolling! */
+#ratchetRingGroup {
+  transform-origin: 100px 100px;
+  will-change: transform;
+}
+
+.tick-line {
+  transition: stroke 0.1s ease, opacity 0.1s ease;
+}
+
+.ring-lock-arc {
+  fill: none;
+  stroke: var(--signal);
+  stroke-width: 1.8;
+  stroke-linecap: butt;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.ring-lock-arc.sweeping { opacity: 0.92; }
+
+/* Center Dead-Center Readout */
+.dial-readout {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.dial-status-row {
+  position: absolute;
+  top: 21.5%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: calc(var(--dial-size) * 0.058);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dial-muted);
+}
+
+.dial-status-led {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+.dial-status-led.on {
+  background: var(--signal);
+  box-shadow: 0 0 6px var(--signal-glow);
+}
+
+.dial-time {
+  font-family: var(--font-mono);
+  font-size: calc(var(--dial-size) * 0.246);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--dial-digit);
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.09s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s ease;
+}
+.dial-time.bump       { transform: scale(1.045); }
+.dial-time.detent-hit { transform: scale(1.085); color: var(--signal); }
+
+.colon-breathe { animation: colonBlink 2s ease-in-out infinite; }
+@keyframes colonBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.28; } }
+
+.dial-sub {
+  position: absolute;
+  bottom: 18.5%;
+  font-family: var(--font-mono);
+  font-size: calc(var(--dial-size) * 0.068);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--dial-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Detent / Lock Elastic Tension Micro-Gauge */
+.tension-track {
+  position: absolute;
+  top: 64.5%;
+  width: 34px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.tension-track.visible { opacity: 1; }
+.tension-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--signal);
+  transition: width 0.03s linear;
+}
+
+/* ============================================================
+   EPHEMERAL MECHANICAL KEYCAPS & TECHNICAL TELEMETRY PILLS
+   ============================================================ */
+.widget-ephemeral-stack {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+  pointer-events: none;
+  z-index: 35;
+}
+
+.ephemeral-pill {
+  pointer-events: none;
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  background: rgba(14, 16, 20, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(244, 244, 245, 0.9);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+  white-space: nowrap;
+  animation: pillIn 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.desktop-stage[data-wallpaper="studio-light"] .ephemeral-pill {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(24, 24, 27, 0.12);
+  color: #18181b;
+}
+
+@keyframes pillIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.ephemeral-pill.show { display: inline-flex; pointer-events: auto; }
+
+.ephemeral-pill .pill-action {
+  appearance: none;
+  border: 1px solid var(--signal);
+  background: var(--signal-soft);
+  color: var(--signal-text);
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.desktop-stage[data-wallpaper="studio-light"] .ephemeral-pill .pill-action {
+  color: #18181b;
+}
+
+/* 5 Mechanical Selector Keycaps (Physical Downstroke & Spring Rebound!) */
+.mech-keys-rack {
+  padding: 5px 6px 7px;
+  gap: 5px;
+  border-radius: 8px;
+}
+
+.mech-keycap {
+  appearance: none;
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, #24272e 0%, #17191e 100%);
+  color: rgba(244, 244, 245, 0.78);
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  /* Physical keycap travel depth shadow */
+  box-shadow:
+    0 3px 0 #090a0c,
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transform: translateY(0);
+  transition: transform 0.055s cubic-bezier(0.2, 0.9, 0.3, 1), box-shadow 0.055s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.desktop-stage[data-wallpaper="studio-light"] .mech-keycap {
+  background: linear-gradient(180deg, #f4f4f5 0%, #e4e4e7 100%);
+  border-color: rgba(24, 24, 27, 0.16);
+  color: #27272a;
+  box-shadow: 0 3px 0 #a1a1aa, inset 0 1px 0 #ffffff;
+}
+
+.mech-keycap kbd {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  opacity: 0.58;
+}
+
+.mech-keycap.active {
+  border-color: var(--signal);
+  color: #ffffff;
+}
+.desktop-stage[data-wallpaper="studio-light"] .mech-keycap.active { color: #09090b; }
+.mech-keycap.active kbd { color: var(--signal); opacity: 1; }
+
+/* REAL MECHANICAL DOWNSTROKE DEPRESSION */
+.mech-keycap.pressed,
+.mech-keycap:active {
+  transform: translateY(3px);
+  box-shadow:
+    0 0 0 #090a0c,
+    inset 0 1px 3px rgba(0, 0, 0, 0.65);
+  border-color: var(--signal);
+}
+
+/* Completion subtle signal pulse */
+@keyframes finishPulse {
+  0%, 100% { box-shadow: inset 0 1px 0 var(--chassis-rim-hi), 0 0 0 0 transparent, 0 18px 38px -10px rgba(0,0,0,0.62); }
+  50%      { box-shadow: inset 0 1px 0 var(--chassis-rim-hi), 0 0 0 2px var(--signal), 0 0 26px var(--signal-glow), 0 18px 38px -10px rgba(0,0,0,0.62); }
+}
+.widget-anchor.done .cube-shell { animation: finishPulse 1.3s ease-in-out infinite; }
+
+/* Dismissible Bottom-Left Technical Guide */
+.guide-card {
+  position: fixed;
+  left: 18px;
+  bottom: 20px;
+  max-width: 348px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(14, 16, 20, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(228, 228, 231, 0.84);
+  font-size: 11.5px;
+  line-height: 1.55;
+  z-index: 40;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.desktop-stage[data-wallpaper="studio-light"] .guide-card {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(24, 24, 27, 0.09);
+  color: #27272a;
+}
+.guide-card.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
+
+.guide-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.guide-close {
+  appearance: none; border: none; background: transparent;
+  color: inherit; opacity: 0.55; cursor: pointer; font-size: 14px;
+}
+.guide-close:hover { opacity: 1; }
+.guide-list { margin: 0; padding-left: 15px; }
+.guide-list li { margin: 3px 0; }
+.guide-list code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.09);
+}
+.desktop-stage[data-wallpaper="studio-light"] .guide-list code {
+  background: rgba(24, 24, 27, 0.08);
+}
+
+/* Size Variants */
+.desktop-stage[data-size="sm"] { --widget-size: 168px; --chassis-radius: 30px; --dial-size: 110px; }
+.desktop-stage[data-size="md"] { --widget-size: 208px; --chassis-radius: 38px; --dial-size: 138px; }
+.desktop-stage[data-size="lg"] { --widget-size: 248px; --chassis-radius: 46px; --dial-size: 168px; }

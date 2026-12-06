@@ -1,0 +1,214 @@
+:root {
+  --widget-size: 208px;
+  --chassis-radius: 38px;
+  --dial-size: 138px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "Fira Code", Menlo, monospace;
+
+  /* Theme tokens (overridden per data-theme) */
+  --chassis-bg: linear-gradient(150deg, #22242a 0%, #15171b 52%, #101114 100%);
+  --chassis-rim-hi: rgba(255, 255, 255, 0.14);
+  --chassis-rim-lo: rgba(0, 0, 0, 0.72);
+  --chassis-border: rgba(255, 255, 255, 0.09);
+  --bottom-rim-bg: linear-gradient(180deg, #1b1d22 0%, #0d0e11 100%);
+
+  --bezel-text: rgba(228, 228, 231, 0.34);
+  --bezel-text-hover: rgba(244, 244, 245, 0.85);
+  --bezel-text-zenith: #f4f4f5;
+  --bezel-hover-bg: rgba(255, 255, 255, 0.05);
+
+  --dial-bg: radial-gradient(circle at 50% 42%, #0d0e11 0%, #060708 74%, #030304 100%);
+  --dial-ring-border: #1d1f24;
+  --dial-digit: #f4f4f5;
+  --dial-muted: rgba(161, 161, 170, 0.72);
+  --tick-off: rgba(255, 255, 255, 0.12);
+  --tick-on: #f4f4f5;
+  --tick-major-off: rgba(255, 255, 255, 0.24);
+
+  --signal: #ff5a1f;
+  --signal-glow: rgba(255, 90, 31, 0.45);
+  --signal-soft: rgba(255, 90, 31, 0.16);
+  --signal-text: #ffedd5;
+
+  /* Plunger metallic finishes per theme */
+  --plunger-collar-bg: #121418;
+  --plunger-stem-bg: linear-gradient(90deg, #17191e 0%, #343842 45%, #121418 100%);
+  --plunger-cap-idle: linear-gradient(180deg, #32363f 0%, #1c1e24 100%);
+  --plunger-cap-active: linear-gradient(180deg, #ff7340 0%, #e04610 100%);
+}
+
+/* ============================================================
+   5 GEEK MINIMALIST INDUSTRIAL THEMES
+   ============================================================ */
+/* 1. TE-01: Matte Anodized Obsidian + International Signal Orange */
+.desktop-stage[data-theme="te-obsidian"] {
+  --chassis-bg: linear-gradient(150deg, #23252b 0%, #15171b 52%, #0e0f12 100%);
+  --chassis-rim-hi: rgba(255, 255, 255, 0.14);
+  --chassis-rim-lo: rgba(0, 0, 0, 0.75);
+  --chassis-border: rgba(255, 255, 255, 0.09);
+  --bezel-text: rgba(228, 228, 231, 0.34);
+  --bezel-text-hover: rgba(244, 244, 245, 0.88);
+  --bezel-text-zenith: #fafafa;
+  --bezel-hover-bg: rgba(255, 255, 255, 0.055);
+  --dial-bg: radial-gradient(circle at 50% 42%, #0d0e11 0%, #060708 74%, #030304 100%);
+  --dial-ring-border: #1e2026;
+  --dial-digit: #f4f4f5;
+  --dial-muted: rgba(161, 161, 170, 0.68);
+  --tick-off: rgba(255, 255, 255, 0.12);
+  --tick-on: #f4f4f5;
+  --tick-major-off: rgba(255, 255, 255, 0.26);
+  --signal: #ff5a1f;
+  --signal-glow: rgba(255, 90, 31, 0.42);
+  --signal-soft: rgba(255, 90, 31, 0.16);
+  --signal-text: #ffedd5;
+  --plunger-collar-bg: #131519;
+  --plunger-stem-bg: linear-gradient(90deg, #181a20 0%, #373b46 46%, #131519 100%);
+  --plunger-cap-idle: linear-gradient(180deg, #32363f 0%, #1d2026 100%);
+  --plunger-cap-active: linear-gradient(180deg, #ff703d 0%, #df4510 100%);
+}
+
+/* 2. BRAUN-66: Dieter Rams Beadblasted Warm Aluminum + Signal Amber */
+.desktop-stage[data-theme="braun-66"] {
+  --chassis-bg: linear-gradient(150deg, #e5e7e2 0%, #d4d7d1 50%, #c1c5be 100%);
+  --chassis-rim-hi: rgba(255, 255, 255, 0.85);
+  --chassis-rim-lo: rgba(30, 34, 30, 0.26);
+  --chassis-border: rgba(24, 28, 24, 0.14);
+  --bezel-text: rgba(24, 26, 24, 0.42);
+  --bezel-text-hover: rgba(15, 17, 15, 0.92);
+  --bezel-text-zenith: #111311;
+  --bezel-hover-bg: rgba(15, 17, 15, 0.06);
+  --dial-bg: radial-gradient(circle at 50% 42%, #181a1c 0%, #0e1011 75%, #090a0b 100%);
+  --dial-ring-border: #2a2d30;
+  --dial-digit: #f7f7f4;
+  --dial-muted: rgba(186, 190, 184, 0.68);
+  --tick-off: rgba(247, 247, 244, 0.14);
+  --tick-on: #f7f7f4;
+  --tick-major-off: rgba(247, 247, 244, 0.28);
+  --signal: #d97706;
+  --signal-glow: rgba(217, 119, 6, 0.36);
+  --signal-soft: rgba(217, 119, 6, 0.16);
+  --signal-text: #fef3c7;
+  --plunger-collar-bg: #b6bab3;
+  --plunger-stem-bg: linear-gradient(90deg, #8b9088 0%, #cfd2cc 46%, #7c8179 100%);
+  --plunger-cap-idle: linear-gradient(180deg, #c6cac3 0%, #9fa49c 100%);
+  --plunger-cap-active: linear-gradient(180deg, #f59e0b 0%, #c96f04 100%);
+}
+
+/* 3. OSC-74: Tektronix Lab Oscilloscope + P31 Phosphor Green */
+.desktop-stage[data-theme="osc-phosphor"] {
+  --chassis-bg: linear-gradient(150deg, #161c1a 0%, #0e1311 55%, #090d0b 100%);
+  --chassis-rim-hi: rgba(74, 222, 128, 0.12);
+  --chassis-rim-lo: rgba(0, 0, 0, 0.85);
+  --chassis-border: rgba(74, 222, 128, 0.14);
+  --bezel-text: rgba(134, 239, 172, 0.34);
+  --bezel-text-hover: rgba(134, 239, 172, 0.85);
+  --bezel-text-zenith: #86efac;
+  --bezel-hover-bg: rgba(74, 222, 128, 0.06);
+  --dial-bg: radial-gradient(circle at 50% 42%, #07120c 0%, #030906 75%, #020503 100%);
+  --dial-ring-border: #13281d;
+  --dial-digit: #86efac;
+  --dial-muted: rgba(74, 222, 128, 0.56);
+  --tick-off: rgba(74, 222, 128, 0.12);
+  --tick-on: #4ade80;
+  --tick-major-off: rgba(74, 222, 128, 0.28);
+  --signal: #22c55e;
+  --signal-glow: rgba(34, 197, 94, 0.44);
+  --signal-soft: rgba(34, 197, 94, 0.16);
+  --signal-text: #dcfce7;
+  --plunger-collar-bg: #0f1613;
+  --plunger-stem-bg: linear-gradient(90deg, #121c18 0%, #243c31 46%, #0d1411 100%);
+  --plunger-cap-idle: linear-gradient(180deg, #21382d 0%, #12211a 100%);
+  --plunger-cap-active: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+}
+
+/* 4. MONO-00: Leica Monochrom Pure Zero-Chroma Swiss Instrument */
+.desktop-stage[data-theme="mono-00"] {
+  --chassis-bg: linear-gradient(150deg, #1b1b1d 0%, #111113 55%, #0b0b0c 100%);
+  --chassis-rim-hi: rgba(255, 255, 255, 0.18);
+  --chassis-rim-lo: rgba(0, 0, 0, 0.82);
+  --chassis-border: rgba(255, 255, 255, 0.12);
+  --bezel-text: rgba(255, 255, 255, 0.3);
+  --bezel-text-hover: rgba(255, 255, 255, 0.85);
+  --bezel-text-zenith: #ffffff;
+  --bezel-hover-bg: rgba(255, 255, 255, 0.06);
+  --dial-bg: radial-gradient(circle at 50% 42%, #0a0a0b 0%, #040405 76%, #000000 100%);
+  --dial-ring-border: #222226;
+  --dial-digit: #ffffff;
+  --dial-muted: rgba(212, 212, 216, 0.58);
+  --tick-off: rgba(255, 255, 255, 0.11);
+  --tick-on: #ffffff;
+  --tick-major-off: rgba(255, 255, 255, 0.25);
+  --signal: #e4e4e7;
+  --signal-glow: rgba(255, 255, 255, 0.32);
+  --signal-soft: rgba(255, 255, 255, 0.14);
+  --signal-text: #ffffff;
+  --plunger-collar-bg: #141416;
+  --plunger-stem-bg: linear-gradient(90deg, #1b1b1e 0%, #3d3d44 46%, #141416 100%);
+  --plunger-cap-idle: linear-gradient(180deg, #3a3a40 0%, #202024 100%);
+  --plunger-cap-active: linear-gradient(180deg, #f4f4f5 0%, #a1a1aa 100%);
+}
+
+/* 5. NOIR-AU: Understated Luxury Matte Ceramic Black & Brushed Champagne Gold */
+.desktop-stage[data-theme="noir-gold"] {
+  --chassis-bg: linear-gradient(150deg, #1a1816 0%, #100f0d 54%, #090807 100%);
+  --chassis-rim-hi: rgba(242, 218, 166, 0.22);
+  --chassis-rim-lo: rgba(0, 0, 0, 0.88);
+  --chassis-border: rgba(212, 175, 104, 0.28);
+  --bezel-text: rgba(212, 175, 104, 0.38);
+  --bezel-text-hover: rgba(238, 212, 158, 0.92);
+  --bezel-text-zenith: #f0d7a1;
+  --bezel-hover-bg: rgba(212, 175, 104, 0.08);
+  --dial-bg: radial-gradient(circle at 50% 42%, #0d0c0a 0%, #060504 75%, #020202 100%);
+  --dial-ring-border: #2b2418;
+  --dial-digit: #f6ecd7;
+  --dial-muted: rgba(212, 175, 104, 0.62);
+  --tick-off: rgba(212, 175, 104, 0.13);
+  --tick-on: #e5c687;
+  --tick-major-off: rgba(212, 175, 104, 0.28);
+  --signal: #d4af68;
+  --signal-glow: rgba(212, 175, 104, 0.38);
+  --signal-soft: rgba(212, 175, 104, 0.16);
+  --signal-text: #f9efd8;
+  --plunger-collar-bg: #161410;
+  --plunger-stem-bg: linear-gradient(90deg, #211c14 0%, #4d402a 46%, #18140e 100%);
+  --plunger-cap-idle: linear-gradient(180deg, #4b3e28 0%, #292216 100%);
+  --plunger-cap-active: linear-gradient(180deg, #ebd096 0%, #b58d46 100%);
+}
+
+/* 6. WALNUT-01: Hand-Rubbed American Black Walnut + Brushed Brass Hardware */
+.desktop-stage[data-theme="walnut-wood"] {
+  --chassis-bg:
+    repeating-linear-gradient(
+      87deg,
+      rgba(255, 224, 182, 0.032) 0px,
+      rgba(255, 224, 182, 0.032) 2px,
+      rgba(16, 9, 4, 0.065) 2px,
+      rgba(16, 9, 4, 0.065) 6px,
+      rgba(128, 78, 44, 0.042) 6px,
+      rgba(128, 78, 44, 0.042) 11px
+    ),
+    radial-gradient(120% 90% at 22% 16%, rgba(164, 108, 66, 0.18), transparent 55%),
+    linear-gradient(148deg, #4d3424 0%, #372317 50%, #25170f 100%);
+  --chassis-rim-hi: rgba(248, 215, 168, 0.22);
+  --chassis-rim-lo: rgba(12, 6, 3, 0.86);
+  --chassis-border: rgba(215, 176, 114, 0.28);
+  --bezel-text: rgba(238, 208, 166, 0.45);
+  --bezel-text-hover: rgba(250, 234, 208, 0.94);
+  --bezel-text-zenith: #f9e8ca;
+  --bezel-hover-bg: rgba(248, 215, 168, 0.085);
+  --dial-bg: radial-gradient(circle at 50% 42%, #130e0b 0%, #090705 75%, #040302 100%);
+  --dial-ring-border: #332317;
+  --dial-digit: #f8eedd;
+  --dial-muted: rgba(220, 186, 136, 0.66);
+  --tick-off: rgba(228, 194, 144, 0.15);
+  --tick-on: #ecd2a6;
+  --tick-major-off: rgba(228, 194, 144, 0.30);
+  --signal: #d7a85b;
+  --signal-glow: rgba(215, 168, 91, 0.42);
+  --signal-soft: rgba(215, 168, 91, 0.18);
+  --signal-text: #fbf1de;
+  --plunger-collar-bg: #271911;
+  --plunger-stem-bg: linear-gradient(90deg, #3c2a17 0%, #836339 46%, #2b1d10 100%);
+  --plunger-cap-idle: linear-gradient(180deg, #5f462a 0%, #392716 100%);
+  --plunger-cap-active: linear-gradient(180deg, #ecc884 0%, #b5863d 100%);
+}
