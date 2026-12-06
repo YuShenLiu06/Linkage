@@ -105,12 +105,12 @@
       </div>
 
       <div class="lab-section">
-        <div class="lab-label">自定义 4 边预设时间（分钟 1–60）</div>
+        <div class="lab-label">自定义 4 边预设（1–60 分，填 0 或 ∞ 为正向）</div>
         <div class="preset-inputs-grid" id="presetInputsGrid">
-          <label class="preset-input-box"><span>TOP</span><input class="preset-num-input" data-face="0" type="number" min="1" max="60" value="30" /></label>
-          <label class="preset-input-box"><span>RIGHT</span><input class="preset-num-input" data-face="1" type="number" min="1" max="60" value="60" /></label>
-          <label class="preset-input-box"><span>BTM</span><input class="preset-num-input" data-face="2" type="number" min="1" max="60" value="5" /></label>
-          <label class="preset-input-box"><span>LEFT</span><input class="preset-num-input" data-face="3" type="number" min="1" max="60" value="15" /></label>
+          <label class="preset-input-box"><span>TOP</span><input class="preset-num-input" data-face="0" type="text" inputmode="numeric" value="30" /></label>
+          <label class="preset-input-box"><span>RIGHT</span><input class="preset-num-input" data-face="1" type="text" inputmode="numeric" value="60" /></label>
+          <label class="preset-input-box"><span>BTM</span><input class="preset-num-input" data-face="2" type="text" inputmode="numeric" value="5" /></label>
+          <label class="preset-input-box"><span>LEFT</span><input class="preset-num-input" data-face="3" type="text" inputmode="numeric" value="15" /></label>
         </div>
         <div class="lab-row">
           <button class="lab-action-btn" id="resetPresetsBtn" type="button">恢复默认 30/60/05/15</button>
@@ -185,15 +185,17 @@
         tabindex="0"
         aria-label="机械直连桌面时计。四边刻字点击旋至 12 点，咬合计时中需双击解锁；滚轮鼠标按格棘轮、触控板连续跟手；点击圆心、顶部插销或按空格键切换暂停；聚焦后按 1 到 4 物理键帽换挡。"
       >
-        <!-- Top 12-o'clock Mechanical Locking Plunger (Plunges DOWN into housing to Pause!) -->
-        <div class="plunger-assembly" id="plungerBtn" role="button" title="机械制动插销：点按向下插入锁死暂停 / 弹起继续">
-          <div class="plunger-collar"></div>
-          <div class="plunger-gate-slot"></div>
+        <!-- Back Layer: Top 12-o'clock Moving Plunger Rod (retracts cleanly INSIDE chassis — zero clipping!) -->
+        <div class="plunger-rod-wrap" aria-hidden="true">
           <div class="plunger-rod">
             <div class="plunger-cap"></div>
             <div class="plunger-stem"></div>
-            <div class="plunger-bolt-tip"></div>
           </div>
+        </div>
+
+        <!-- Front Collar & Hitbox strictly on top rim (never overlaps bezel numbers) -->
+        <div class="plunger-assembly" id="plungerBtn" role="button" title="机械制动插销：点按缩进锁死暂停 / 弹起继续">
+          <div class="plunger-collar"></div>
         </div>
 
         <!-- Rotating CNC Chassis -->
@@ -253,49 +255,19 @@
           </div>
         </div>
       </div>
-
-      <!-- Contextual Ephemeral Stack -->
-      <div class="widget-ephemeral-stack" aria-live="polite">
-        <!-- Focused 1–4 Physical Mechanical Keycaps (1:1 synced with the 4 bezel presets!) -->
-        <div class="ephemeral-pill mech-keys-rack" id="mechKeysRack" aria-label="聚焦换挡机械键帽">
-          <button type="button" class="mech-keycap" data-key-idx="0"><kbd>1</kbd><span>05</span></button>
-          <button type="button" class="mech-keycap" data-key-idx="1"><kbd>2</kbd><span>15</span></button>
-          <button type="button" class="mech-keycap" data-key-idx="2"><kbd>3</kbd><span>30</span></button>
-          <button type="button" class="mech-keycap" data-key-idx="3"><kbd>4</kbd><span>60</span></button>
-        </div>
-
-        <div class="ephemeral-pill" id="lockHintPill">
-          <span id="lockHintText">LOCKED · 双击切至 60M</span>
-        </div>
-
-        <div class="ephemeral-pill" id="audioUnlockPill" style="cursor:pointer;">
-          <span>CLICK ANYWHERE TO ENABLE MECHANICAL SFX</span>
-        </div>
-
-        <div class="ephemeral-pill" id="undoPill">
-          <span id="undoText">ENGAGED 30:00</span>
-          <button type="button" class="pill-action" id="undoBtn">UNDO [ESC]</button>
-        </div>
-
-        <div class="ephemeral-pill" id="donePill">
-          <span>CYCLE COMPLETE</span>
-          <button type="button" class="pill-action" id="break5Btn">05M BREAK</button>
-          <button type="button" class="pill-action" id="dismissDoneBtn">NEUTRAL</button>
-        </div>
-      </div>
     </main>
 
     <!-- Dismissible Concise Try Guide -->
     <section class="guide-card" id="guideCard">
       <div class="guide-header">
-        <span>MECHANICAL LINKAGE // 实测清单</span>
+        <span>MECHANICAL LINKAGE // 操作说明</span>
         <button class="guide-close" id="guideCloseBtn" type="button" aria-label="隐藏">×</button>
       </div>
       <ul class="guide-list">
-        <li><b>双通道音色台（在 LAB 自由混搭）</b>：① <b>滚轮拨动</b>（含堡垒之夜式连击升调：闷轴连击 / 麻将闷轴 / 雨滴石子 / 深木极闷 / 清脆连击 / 原版）+ ② <b>到达设定点/切预设</b>（弱点终结音 / 重物落桌 / 落桌和弦 / 机械重扣 / 钢琴卡扣），每次撞到设定点响独立音并重置连击音高。</li>
-        <li><b>自定义 4 边预设</b>：在 <code>LAB</code> 改四边分钟数，外框刻字、键盘 <code>1–4</code> 与滚轮停顿槽即时同步。</li>
-        <li><b>极简精修</b>：已删除底部多余阴影条，顶部机械插销配色随主题（黑金/黑钛/铝灰等）统一精调。</li>
-        <li><b>双稳态 & 插销暂停</b>：顶部切换 <code>A 整体利落</code> vs <code>B 仅稳文字</code>；按 <code>Space</code> 或点圆心/顶部插销向下插入锁死暂停。</li>
+        <li><b>正向计时（60 → ∞）</b>：滚轮/触控板滚过 <code>60</code> 再拨一格进入 <code>∞</code> 正向计时；也可在 <code>LAB</code> 将任意边填 <code>0</code> 或 <code>∞</code> 设为直达面。</li>
+        <li><b>表盘交互</b>：单击圆心/顶部插销或按 <code>Space</code> 暂停；<b>双击表盘</b>直切实时时钟；计时中双击四边切换预设；按 <code>Esc</code> 撤销。</li>
+        <li><b>滚轮即出声</b>：即使处于锁定或卡扣阻尼期，滚动仍持续触发三通道实录机械音效。</li>
+        <li><b>极简本体</b>：表盘下方零悬浮条干扰，支持 6 款工业主题与键盘 <code>1–4</code> 盲操换挡。</li>
       </ul>
     </section>
   </div>

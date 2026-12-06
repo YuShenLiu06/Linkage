@@ -28,6 +28,9 @@ mkdir -p "$MACOS_BIN_DIR" "$SFX_DST"
 
 cp "$BIN_PATH" "$MACOS_BIN_DIR/$APP_NAME"
 cp "$REPO_ROOT/audio/sfx/"*.wav "$SFX_DST/"
+if [[ -f "$MACOS_DIR/Resources/AppIcon.icns" ]]; then
+  cp "$MACOS_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
 
 cat > "$CONTENTS/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -48,6 +51,8 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
     <string>APPL</string>
     <key>CFBundleExecutable</key>
     <string>Linkage</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

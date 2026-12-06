@@ -391,15 +391,29 @@ html, body {
 }
 
 /* ============================================================
-   TOP 12-O'CLOCK MECHANICAL LOCKING PLUNGER (Refined Metallic Finish)
+   TOP 12-O'CLOCK MECHANICAL LOCKING PLUNGER (Retracts Behind Rim — Zero Clipping!)
    ============================================================ */
-.plunger-assembly {
+.plunger-rod-wrap {
   position: absolute;
   top: -13px;
   left: 50%;
   transform: translateX(-50%);
   width: 34px;
-  height: 28px;
+  height: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  z-index: 1; /* Strictly behind .cube-shell-wrapper (z-index: 2) so stem retracts INSIDE housing! */
+  pointer-events: none;
+}
+
+.plunger-assembly {
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 18px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -407,16 +421,15 @@ html, body {
   cursor: pointer;
 }
 
-/* Sleek anodized guide collar flush with top housing */
+/* Sleek anodized guide collar flush on top housing rim (extends only 1.5px inside — clear of digits!) */
 .plunger-collar {
   position: absolute;
   top: 11px;
   width: 24px;
-  height: 5px;
-  border-radius: 2.5px 2.5px 1px 1px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--plunger-collar-bg);
   border: 1px solid var(--chassis-border);
-  border-bottom: none;
   pointer-events: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -427,13 +440,13 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform: translateY(0px);
+  transform: translateY(1px);
   will-change: transform;
-  transition: transform 0.15s cubic-bezier(0.22, 1.12, 0.36, 1);
+  transition: transform 0.16s cubic-bezier(0.22, 1.12, 0.36, 1);
   pointer-events: none;
 }
 
-/* Machined Metallic Cap matching theme (subtle chamfer, no harsh plastic glow) */
+/* Machined Metallic Cap matching theme */
 .plunger-cap {
   width: 20px;
   height: 5px;
@@ -444,39 +457,13 @@ html, body {
   transition: background 0.18s ease, box-shadow 0.18s ease, width 0.18s ease, border-color 0.18s ease;
 }
 
-/* Satin fluted metallic stem (harmonious with body on BOTH light & dark wallpapers!) */
+/* Satin fluted metallic stem (slides cleanly inside the housing!) */
 .plunger-stem {
   width: 9px;
-  height: 7px;
+  height: 10px;
   background: var(--plunger-stem-bg);
   border-left: 1px solid rgba(0, 0, 0, 0.35);
   border-right: 1px solid rgba(0, 0, 0, 0.35);
-}
-
-/* Locking bolt tip that visibly wedges into top housing when paused */
-.plunger-bolt-tip {
-  width: 9px;
-  height: 5px;
-  clip-path: polygon(0 0, 100% 0, 76% 100%, 24% 100%);
-  background: var(--signal);
-  opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 0.14s ease, transform 0.15s ease;
-}
-
-/* Recessed mechanical gate recess when pin inserts */
-.plunger-gate-slot {
-  position: absolute;
-  top: 14px;
-  width: 24px;
-  height: 9px;
-  border-radius: 0 0 4px 4px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.68) 0%, rgba(0, 0, 0, 0.16) 100%);
-  border: 1px solid transparent;
-  border-top: none;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease, border-color 0.15s ease;
 }
 
 .widget-anchor.zenith-aligned .plunger-cap {
@@ -492,13 +479,13 @@ html, body {
 }
 
 .widget-anchor.clutch-pressed .plunger-rod {
-  transform: translateY(5px);
+  transform: translateY(4px);
   transition-duration: 0.055s;
 }
 
-/* PAUSED = PLUNGER INSERTED DOWNWARD INTO HOUSING */
+/* PAUSED = PLUNGER CAP SEATS FLUSH ON COLLAR, STEM FULLY RETRACTED INSIDE HOUSING */
 .widget-anchor.paused .plunger-rod {
-  transform: translateY(9px);
+  transform: translateY(7px);
 }
 .widget-anchor.paused .plunger-cap {
   width: 22px;
@@ -506,21 +493,9 @@ html, body {
   border-color: transparent;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 0 10px var(--signal-glow);
 }
-.widget-anchor.paused .plunger-bolt-tip {
-  opacity: 0.95;
-  transform: translateY(0px);
-}
 .widget-anchor.paused .plunger-collar {
   border-color: var(--signal);
-}
-.widget-anchor.paused .plunger-gate-slot {
-  opacity: 1;
-  border-color: var(--signal-soft);
-}
-
-/* Top bezel number subtly yields downward for inserted bolt */
-.widget-anchor.paused .bezel-face.is-zenith {
-  transform: translateX(-50%) translateY(4px);
+  box-shadow: 0 0 6px var(--signal-glow);
 }
 .widget-anchor.paused .bezel-face.is-zenith .bezel-face-label {
   opacity: 0.65;
@@ -618,6 +593,10 @@ html, body {
   will-change: transform;
   transition: color 0.16s ease, text-shadow 0.16s ease;
   pointer-events: none;
+}
+
+.bezel-face-label.is-infinity {
+  font-size: calc(var(--widget-size) * 0.088);
 }
 
 .bezel-face:hover .bezel-face-label { color: var(--bezel-text-hover); }
@@ -743,16 +722,44 @@ html, body {
 
 .dial-time {
   font-family: var(--font-mono);
-  font-size: calc(var(--dial-size) * 0.246);
+  font-size: calc(var(--dial-size) * 0.245);
   font-weight: 600;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
   line-height: 1;
   color: var(--dial-digit);
   font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: transform 0.09s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s ease;
+}
+.dial-time .dial-colon {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.21em;
+  margin: 0 0.14em;
+  transform: translateY(-0.015em);
+}
+.dial-time .dial-colon i {
+  display: block;
+  width: 0.145em;
+  height: 0.145em;
+  border-radius: 50%;
+  background: currentColor;
 }
 .dial-time.bump       { transform: scale(1.045); }
 .dial-time.detent-hit { transform: scale(1.085); color: var(--signal); }
+.dial-time.is-infinity { font-size: calc(var(--dial-size) * 0.30); color: var(--signal); }
+
+/* Clean presentation mode (?clean=1) hides lab chrome for crisp showcase captures */
+.desktop-stage.clean-showcase .mac-menubar,
+.desktop-stage.clean-showcase .top-lab-bar,
+.desktop-stage.clean-showcase .guide-card,
+.desktop-stage.clean-showcase .lab-drawer {
+  display: none !important;
+}
 
 .colon-breathe { animation: colonBlink 2s ease-in-out infinite; }
 @keyframes colonBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.28; } }
@@ -971,7 +978,7 @@ html, body {
   background: rgba(24, 24, 27, 0.08);
 }
 
-/* Size Variants */
-.desktop-stage[data-size="sm"] { --widget-size: 168px; --chassis-radius: 30px; --dial-size: 110px; }
-.desktop-stage[data-size="md"] { --widget-size: 208px; --chassis-radius: 38px; --dial-size: 138px; }
-.desktop-stage[data-size="lg"] { --widget-size: 248px; --chassis-radius: 46px; --dial-size: 168px; }
+/* Size Variants — 1:1 Pixel Parity with Native macOS WidgetSizePreset */
+.desktop-stage[data-size="sm"] { --widget-size: 184px; --chassis-radius: 34px; --dial-size: 134px; }
+.desktop-stage[data-size="md"] { --widget-size: 212px; --chassis-radius: 38px; --dial-size: 154px; }
+.desktop-stage[data-size="lg"] { --widget-size: 240px; --chassis-radius: 44px; --dial-size: 174px; }
