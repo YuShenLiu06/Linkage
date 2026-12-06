@@ -21,98 +21,92 @@ struct InstrumentView: View {
         let dialSize = engine.sizePreset.dialSize
         let radius = engine.sizePreset.cornerRadius
 
-        VStack(spacing: 12) {
-            ZStack(alignment: .top) {
-                // Main CNC Squircle Instrument
+        ZStack(alignment: .top) {
+            // Main CNC Squircle Instrument
+            ZStack {
+                // Rotating CNC Chassis
                 ZStack {
-                    // Rotating CNC Chassis
-                    ZStack {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: palette.chassisStops,
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: palette.chassisStops,
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
-                            .overlay(
-                                Group {
-                                    if palette.isWood {
-                                        WoodGrainOverlay()
-                                            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                                    }
+                        )
+                        .overlay(
+                            Group {
+                                if palette.isWood {
+                                    WoodGrainOverlay()
+                                        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                                 }
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                                    .strokeBorder(
-                                        engine.isFocused ? palette.signal.opacity(0.85) : palette.chassisBorder,
-                                        lineWidth: engine.isFocused ? 1.5 : 1.0
-                                    )
-                            )
-                            .shadow(
-                                color: Color.black.opacity(engine.dragLift > 0.2 ? 0.42 : 0.34),
-                                radius: engine.dragLift > 0.2 ? 22 : 14,
-                                x: 0,
-                                y: engine.dragLift > 0.2 ? 12 : 7
-                            )
+                            }
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                                .strokeBorder(
+                                    engine.isFocused ? palette.signal.opacity(0.85) : palette.chassisBorder,
+                                    lineWidth: engine.isFocused ? 1.5 : 1.0
+                                )
+                        )
+                        .shadow(
+                            color: Color.black.opacity(engine.dragLift > 0.2 ? 0.42 : 0.34),
+                            radius: engine.dragLift > 0.2 ? 22 : 14,
+                            x: 0,
+                            y: engine.dragLift > 0.2 ? 12 : 7
+                        )
 
-                        // 4 Micro Corner Precision Pins
-                        cornerPins(size: size)
+                    // 4 Micro Corner Precision Pins
+                    cornerPins(size: size)
 
-                        // 4 Laser-Etched Symmetric Bezel Gear Numbers
-                        ForEach(0..<4, id: \.self) { idx in
-                            bezelEdgeButton(faceIdx: idx, chassisSize: size)
-                        }
-
-                        // Recessed Circular Matte OLED Dial (Central Push-Clutch)
-                        dialFace(dialSize: dialSize)
-                            .scaleEffect(engine.isClutchPressed ? 0.965 : 1.0)
-                            .animation(.easeOut(duration: 0.06), value: engine.isClutchPressed)
+                    // 4 Laser-Etched Symmetric Bezel Gear Numbers
+                    ForEach(0..<4, id: \.self) { idx in
+                        bezelEdgeButton(faceIdx: idx, chassisSize: size)
                     }
-                    .frame(width: size, height: size)
-                    .rotationEffect(.degrees(engine.shellRollZ))
+
+                    // Recessed Circular Matte OLED Dial (Central Push-Clutch)
+                    dialFace(dialSize: dialSize)
+                        .scaleEffect(engine.isClutchPressed ? 0.965 : 1.0)
+                        .animation(.easeOut(duration: 0.06), value: engine.isClutchPressed)
                 }
-                .padding(.top, 14)
-
-                // Top 12-o'clock Mechanical Locking Plunger (Plunges DOWN to Pause!)
-                topPlungerAssembly()
+                .frame(width: size, height: size)
+                .rotationEffect(.degrees(engine.shellRollZ))
             }
-            .scaleEffect(1.0 + engine.dragLift * 0.025 - engine.pressDepth * 0.035)
-            .offset(y: engine.bounceY + engine.pressDepth * 3.5)
-            .rotationEffect(.degrees(engine.dragSwayZ + engine.strainZ))
-            .gesture(
-                DragGesture(minimumDistance: 6)
-                    .onChanged { _ in
-                        let mouseX = NSEvent.mouseLocation.x
-                        if !isDraggingWindow {
-                            isDraggingWindow = true
-                            lastScreenMouseX = mouseX
-                            engine.cancelClutchPressWithoutToggle()
-                            engine.targetDragLift = 1.0
-                            onBeginWindowDrag()
-                        }
-                        let vx = mouseX - lastScreenMouseX
-                        lastScreenMouseX = mouseX
-                        engine.targetDragSwayZ = max(-6, min(6, Double(vx) * 0.28))
-                        onMoveWindowDrag()
-                    }
-                    .onEnded { _ in
-                        isDraggingWindow = false
-                        engine.targetDragLift = 0
-                        engine.targetDragSwayZ = 0
-                        onEndWindowDrag()
-                    }
-            )
+            .padding(.top, 14)
 
-            // Ephemeral Contextual Pills ONLY (No bottom 1-4 keycap bar!)
-            ephemeralStack()
-                .frame(height: 36, alignment: .top)
+            // Top 12-o'clock Mechanical Locking Plunger (Plunges DOWN to Pause!)
+            topPlungerAssembly()
         }
+        .scaleEffect(1.0 + engine.dragLift * 0.025 - engine.pressDepth * 0.035)
+        .offset(y: engine.bounceY + engine.pressDepth * 3.5)
+        .rotationEffect(.degrees(engine.dragSwayZ + engine.strainZ))
+        .gesture(
+            DragGesture(minimumDistance: 6)
+                .onChanged { _ in
+                    let mouseX = NSEvent.mouseLocation.x
+                    if !isDraggingWindow {
+                        isDraggingWindow = true
+                        lastScreenMouseX = mouseX
+                        engine.cancelClutchPressWithoutToggle()
+                        engine.targetDragLift = 1.0
+                        onBeginWindowDrag()
+                    }
+                    let vx = mouseX - lastScreenMouseX
+                    lastScreenMouseX = mouseX
+                    engine.targetDragSwayZ = max(-6, min(6, Double(vx) * 0.28))
+                    onMoveWindowDrag()
+                }
+                .onEnded { _ in
+                    isDraggingWindow = false
+                    engine.targetDragLift = 0
+                    engine.targetDragSwayZ = 0
+                    onEndWindowDrag()
+                }
+        )
         .padding(.horizontal, 36)
         .padding(.top, 18)
-        .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.bottom, 36)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(Color.clear)
     }
 
@@ -464,64 +458,6 @@ struct InstrumentView: View {
         }
         return engine.formattedWallClock
     }
-
-    // MARK: - Ephemeral Pills (Explicit High-Contrast Light Text; Bottom 1-4 Bar Removed!)
-    @ViewBuilder
-    private func ephemeralStack() -> some View {
-        VStack(spacing: 6) {
-            if engine.mode == .done {
-                HStack(spacing: 8) {
-                    Text("CYCLE COMPLETE")
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
-                    Button("05M") {
-                        engine.engageGearMinutes(5, now: ProcessInfo.processInfo.systemUptime)
-                    }
-                    .buttonStyle(EphemeralButtonStyle(accent: palette.signal))
-                    Button("CLOCK") {
-                        engine.switchToClockMode(now: ProcessInfo.processInfo.systemUptime)
-                    }
-                    .buttonStyle(EphemeralButtonStyle(accent: palette.signal))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(pillBackground)
-            } else if let hint = engine.lockHintMessage {
-                Text(hint)
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.94))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(pillBackground)
-            } else if let label = engine.undoLabel, let snap = engine.undoSnapshot {
-                HStack(spacing: 8) {
-                    let prev = snap.mode == .idle
-                        ? "CLOCK"
-                        : (snap.isStopwatch ? "▲ \(engine.formattedStopwatch(snap.elapsedSeconds))" : engine.formattedMMSS(snap.remainingSeconds))
-                    Text("\(label) (\(prev))")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.92))
-                    Button("UNDO [ESC]") {
-                        engine.performUndo()
-                    }
-                    .buttonStyle(EphemeralButtonStyle(accent: palette.signal))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(pillBackground)
-            }
-        }
-    }
-
-    private var pillBackground: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(Color(hex: 0x0E1014).opacity(0.88))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 4)
-    }
 }
 
 // MARK: - Custom Shapes & Textures
@@ -555,24 +491,5 @@ private struct WoodGrainOverlay: View {
             }
         }
         .allowsHitTesting(false)
-    }
-}
-
-private struct EphemeralButtonStyle: ButtonStyle {
-    let accent: Color
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .foregroundColor(.white)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(accent.opacity(configuration.isPressed ? 0.35 : 0.2))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .strokeBorder(accent, lineWidth: 1)
-            )
     }
 }

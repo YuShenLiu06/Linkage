@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Panel Setup
     private func panelDimensions(for preset: WidgetSizePreset) -> NSSize {
-        NSSize(width: preset.chassisSize + 72, height: preset.chassisSize + 90)
+        NSSize(width: preset.chassisSize + 72, height: preset.chassisSize + 68)
     }
 
     private func setupDesktopPanel() {
