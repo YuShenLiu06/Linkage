@@ -1,0 +1,2814 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LINKAGE — 机械直连极客桌面时计</title>
+  <style>
+    :root {
+      --widget-size: 208px;
+      --chassis-radius: 38px;
+      --dial-size: 138px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", "Fira Code", Menlo, monospace;
+
+      /* Theme tokens (overridden per data-theme) */
+      --chassis-bg: linear-gradient(150deg, #22242a 0%, #15171b 52%, #101114 100%);
+      --chassis-rim-hi: rgba(255, 255, 255, 0.14);
+      --chassis-rim-lo: rgba(0, 0, 0, 0.72);
+      --chassis-border: rgba(255, 255, 255, 0.09);
+      --bottom-rim-bg: linear-gradient(180deg, #1b1d22 0%, #0d0e11 100%);
+
+      --bezel-text: rgba(228, 228, 231, 0.34);
+      --bezel-text-hover: rgba(244, 244, 245, 0.85);
+      --bezel-text-zenith: #f4f4f5;
+      --bezel-hover-bg: rgba(255, 255, 255, 0.05);
+
+      --dial-bg: radial-gradient(circle at 50% 42%, #0d0e11 0%, #060708 74%, #030304 100%);
+      --dial-ring-border: #1d1f24;
+      --dial-digit: #f4f4f5;
+      --dial-muted: rgba(161, 161, 170, 0.72);
+      --tick-off: rgba(255, 255, 255, 0.12);
+      --tick-on: #f4f4f5;
+      --tick-major-off: rgba(255, 255, 255, 0.24);
+
+      --signal: #ff5a1f;
+      --signal-glow: rgba(255, 90, 31, 0.45);
+      --signal-soft: rgba(255, 90, 31, 0.16);
+      --signal-text: #ffedd5;
+    }
+
+    /* ============================================================
+       4 GEEK MINIMALIST INDUSTRIAL THEMES
+       ============================================================ */
+    /* 1. TE-01: Matte Anodized Obsidian + International Signal Orange */
+    .desktop-stage[data-theme="te-obsidian"] {
+      --chassis-bg: linear-gradient(150deg, #23252b 0%, #15171b 52%, #0e0f12 100%);
+      --chassis-rim-hi: rgba(255, 255, 255, 0.14);
+      --chassis-rim-lo: rgba(0, 0, 0, 0.75);
+      --chassis-border: rgba(255, 255, 255, 0.09);
+      --bottom-rim-bg: linear-gradient(180deg, #1b1d22 0%, #0b0c0e 100%);
+      --bezel-text: rgba(228, 228, 231, 0.34);
+      --bezel-text-hover: rgba(244, 244, 245, 0.88);
+      --bezel-text-zenith: #fafafa;
+      --bezel-hover-bg: rgba(255, 255, 255, 0.055);
+      --dial-bg: radial-gradient(circle at 50% 42%, #0d0e11 0%, #060708 74%, #030304 100%);
+      --dial-ring-border: #1e2026;
+      --dial-digit: #f4f4f5;
+      --dial-muted: rgba(161, 161, 170, 0.68);
+      --tick-off: rgba(255, 255, 255, 0.12);
+      --tick-on: #f4f4f5;
+      --tick-major-off: rgba(255, 255, 255, 0.26);
+      --signal: #ff5a1f;
+      --signal-glow: rgba(255, 90, 31, 0.5);
+      --signal-soft: rgba(255, 90, 31, 0.16);
+      --signal-text: #ffedd5;
+    }
+
+    /* 2. BRAUN-66: Dieter Rams Beadblasted Warm Aluminum + Signal Amber */
+    .desktop-stage[data-theme="braun-66"] {
+      --chassis-bg: linear-gradient(150deg, #e5e7e2 0%, #d4d7d1 50%, #c1c5be 100%);
+      --chassis-rim-hi: rgba(255, 255, 255, 0.85);
+      --chassis-rim-lo: rgba(30, 34, 30, 0.32);
+      --chassis-border: rgba(255, 255, 255, 0.55);
+      --bottom-rim-bg: linear-gradient(180deg, #9fa49c 0%, #7d827a 100%);
+      --bezel-text: rgba(24, 26, 24, 0.42);
+      --bezel-text-hover: rgba(15, 17, 15, 0.92);
+      --bezel-text-zenith: #111311;
+      --bezel-hover-bg: rgba(15, 17, 15, 0.06);
+      --dial-bg: radial-gradient(circle at 50% 42%, #181a1c 0%, #0e1011 75%, #090a0b 100%);
+      --dial-ring-border: #2a2d30;
+      --dial-digit: #f7f7f4;
+      --dial-muted: rgba(186, 190, 184, 0.68);
+      --tick-off: rgba(247, 247, 244, 0.14);
+      --tick-on: #f7f7f4;
+      --tick-major-off: rgba(247, 247, 244, 0.28);
+      --signal: #f59e0b;
+      --signal-glow: rgba(245, 158, 11, 0.48);
+      --signal-soft: rgba(245, 158, 11, 0.18);
+      --signal-text: #fef3c7;
+    }
+
+    /* 3. OSC-74: Tektronix Lab Oscilloscope + P31 Phosphor Green */
+    .desktop-stage[data-theme="osc-phosphor"] {
+      --chassis-bg: linear-gradient(150deg, #161c1a 0%, #0e1311 55%, #090d0b 100%);
+      --chassis-rim-hi: rgba(74, 222, 128, 0.12);
+      --chassis-rim-lo: rgba(0, 0, 0, 0.85);
+      --chassis-border: rgba(74, 222, 128, 0.12);
+      --bottom-rim-bg: linear-gradient(180deg, #121815 0%, #070a08 100%);
+      --bezel-text: rgba(134, 239, 172, 0.34);
+      --bezel-text-hover: rgba(134, 239, 172, 0.85);
+      --bezel-text-zenith: #86efac;
+      --bezel-hover-bg: rgba(74, 222, 128, 0.06);
+      --dial-bg: radial-gradient(circle at 50% 42%, #07120c 0%, #030906 75%, #020503 100%);
+      --dial-ring-border: #13281d;
+      --dial-digit: #86efac;
+      --dial-muted: rgba(74, 222, 128, 0.56);
+      --tick-off: rgba(74, 222, 128, 0.12);
+      --tick-on: #4ade80;
+      --tick-major-off: rgba(74, 222, 128, 0.28);
+      --signal: #22c55e;
+      --signal-glow: rgba(34, 197, 94, 0.52);
+      --signal-soft: rgba(34, 197, 94, 0.16);
+      --signal-text: #dcfce7;
+    }
+
+    /* 4. MONO-00: Leica Monochrom Pure Zero-Chroma Swiss Instrument */
+    .desktop-stage[data-theme="mono-00"] {
+      --chassis-bg: linear-gradient(150deg, #1b1b1d 0%, #111113 55%, #0b0b0c 100%);
+      --chassis-rim-hi: rgba(255, 255, 255, 0.18);
+      --chassis-rim-lo: rgba(0, 0, 0, 0.82);
+      --chassis-border: rgba(255, 255, 255, 0.12);
+      --bottom-rim-bg: linear-gradient(180deg, #18181b 0%, #09090b 100%);
+      --bezel-text: rgba(255, 255, 255, 0.3);
+      --bezel-text-hover: rgba(255, 255, 255, 0.85);
+      --bezel-text-zenith: #ffffff;
+      --bezel-hover-bg: rgba(255, 255, 255, 0.06);
+      --dial-bg: radial-gradient(circle at 50% 42%, #0a0a0b 0%, #040405 76%, #000000 100%);
+      --dial-ring-border: #222226;
+      --dial-digit: #ffffff;
+      --dial-muted: rgba(212, 212, 216, 0.58);
+      --tick-off: rgba(255, 255, 255, 0.11);
+      --tick-on: #ffffff;
+      --tick-major-off: rgba(255, 255, 255, 0.25);
+      --signal: #ffffff;
+      --signal-glow: rgba(255, 255, 255, 0.45);
+      --signal-soft: rgba(255, 255, 255, 0.14);
+      --signal-text: #ffffff;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: #0a0b0d;
+      color: #f4f4f5;
+    }
+
+    /* ============================================================
+       macOS DESKTOP STAGE
+       ============================================================ */
+    .desktop-stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      transition: background 0.45s ease;
+    }
+
+    .desktop-stage[data-wallpaper="obsidian-grid"] {
+      background-color: #0b0d10;
+      background-image:
+        radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 0),
+        radial-gradient(ellipse 75% 60% at 50% 42%, rgba(36, 44, 54, 0.45), transparent 72%);
+      background-size: 20px 20px, 100% 100%;
+    }
+
+    .desktop-stage[data-wallpaper="sequoia-dark"] {
+      background:
+        radial-gradient(ellipse 85% 65% at 18% 22%, rgba(28, 60, 78, 0.62), transparent 62%),
+        radial-gradient(ellipse 75% 60% at 82% 76%, rgba(88, 42, 32, 0.44), transparent 60%),
+        linear-gradient(155deg, #090e14 0%, #111b23 50%, #161418 100%);
+    }
+
+    .desktop-stage[data-wallpaper="studio-light"] {
+      background:
+        radial-gradient(ellipse 80% 65% at 22% 18%, rgba(212, 220, 226, 0.8), transparent 65%),
+        linear-gradient(155deg, #e5e7eb 0%, #edf0f2 52%, #e2e4e6 100%);
+      color: #18181b;
+    }
+
+    /* macOS Menu Bar */
+    .mac-menubar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 28px;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 500;
+      background: rgba(14, 16, 20, 0.56);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      color: rgba(244, 244, 245, 0.86);
+      z-index: 100;
+    }
+
+    .desktop-stage[data-wallpaper="studio-light"] .mac-menubar {
+      background: rgba(255, 255, 255, 0.65);
+      border-bottom-color: rgba(0, 0, 0, 0.08);
+      color: rgba(24, 24, 27, 0.86);
+    }
+
+    .menubar-left, .menubar-right { display: flex; align-items: center; gap: 12px; }
+    .menubar-brand { font-family: var(--font-mono); font-weight: 700; letter-spacing: 0.04em; font-size: 11px; }
+    .menubar-muted { opacity: 0.58; font-weight: 400; }
+
+    .menubar-telemetry {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      background: rgba(255, 255, 255, 0.07);
+      font-variant-numeric: tabular-nums;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .menubar-telemetry {
+      background: rgba(24, 24, 27, 0.07);
+    }
+
+    .led-dot {
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: #71717a;
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .led-dot.engaged { background: var(--signal); box-shadow: 0 0 7px var(--signal-glow); }
+    .led-dot.paused  { background: #eab308; }
+    .led-dot.done    { background: #ef4444; box-shadow: 0 0 7px rgba(239, 68, 68, 0.8); }
+
+    /* ============================================================
+       PROTOTYPE THEME SWITCHER & LAB BAR (Outside widget)
+       ============================================================ */
+    .top-lab-bar {
+      position: fixed;
+      top: 40px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 90;
+    }
+
+    .theme-ribbon {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 8px;
+      background: rgba(16, 18, 22, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .desktop-stage[data-wallpaper="studio-light"] .theme-ribbon {
+      background: rgba(255, 255, 255, 0.82);
+      border-color: rgba(24, 24, 27, 0.1);
+    }
+
+    .theme-tab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: rgba(244, 244, 245, 0.65);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .theme-tab { color: rgba(24, 24, 27, 0.62); }
+    .theme-tab:hover { color: #ffffff; background: rgba(255, 255, 255, 0.06); }
+    .desktop-stage[data-wallpaper="studio-light"] .theme-tab:hover { color: #09090b; background: rgba(0, 0, 0, 0.04); }
+
+    .theme-tab.active {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .theme-tab.active {
+      background: #18181b;
+      border-color: #18181b;
+      color: #ffffff;
+    }
+
+    .swatch {
+      width: 7px; height: 7px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    .lab-right-actions {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .lab-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(16, 18, 22, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      color: rgba(244, 244, 245, 0.88);
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .lab-btn {
+      background: rgba(255, 255, 255, 0.84);
+      border-color: rgba(24, 24, 27, 0.12);
+      color: #18181b;
+    }
+    .lab-btn:hover { background: rgba(34, 38, 46, 0.86); }
+    .desktop-stage[data-wallpaper="studio-light"] .lab-btn:hover { background: #ffffff; }
+
+    .device-badge {
+      padding: 5px 9px;
+      border-radius: 7px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      background: rgba(16, 18, 22, 0.56);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: rgba(228, 228, 231, 0.72);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .device-badge {
+      background: rgba(255, 255, 255, 0.72);
+      border-color: rgba(24, 24, 27, 0.08);
+      color: rgba(24, 24, 27, 0.7);
+    }
+
+    /* Lab Settings Drawer */
+    .lab-drawer {
+      position: fixed;
+      top: 82px;
+      right: 16px;
+      width: 296px;
+      padding: 14px 15px;
+      border-radius: 10px;
+      background: rgba(14, 16, 20, 0.88);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.52);
+      color: rgba(244, 244, 245, 0.92);
+      font-size: 11.5px;
+      z-index: 88;
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .lab-drawer {
+      background: rgba(255, 255, 255, 0.92);
+      border-color: rgba(24, 24, 27, 0.1);
+      color: #18181b;
+    }
+    .lab-drawer.open { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+
+    .lab-section { padding: 9px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+    .desktop-stage[data-wallpaper="studio-light"] .lab-section { border-bottom-color: rgba(24, 24, 27, 0.08); }
+    .lab-section:first-child { padding-top: 0; }
+    .lab-section:last-child { border-bottom: none; padding-bottom: 0; }
+
+    .lab-label { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.65; margin-bottom: 6px; }
+
+    .seg-group {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 1fr;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .seg-group { background: rgba(24, 24, 27, 0.06); }
+
+    .seg-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: inherit;
+      opacity: 0.68;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 5px 4px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.14s ease, opacity 0.14s ease;
+    }
+    .seg-btn.active { background: rgba(255, 255, 255, 0.16); opacity: 1; font-weight: 600; }
+    .desktop-stage[data-wallpaper="studio-light"] .seg-btn.active { background: #18181b; color: #ffffff; }
+
+    .lab-row { display: flex; gap: 6px; margin-top: 4px; }
+    .lab-action-btn {
+      flex: 1;
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: inherit;
+      border-radius: 5px;
+      padding: 5px 6px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .lab-action-btn {
+      border-color: rgba(24, 24, 27, 0.12);
+      background: rgba(24, 24, 27, 0.04);
+    }
+    .lab-action-btn:hover { background: rgba(255, 255, 255, 0.14); }
+
+    /* ============================================================
+       THE MECHANICAL LINKAGE INSTRUMENT (GEEK MINIMALIST)
+       ============================================================ */
+    .widget-anchor {
+      position: absolute;
+      left: 50%;
+      top: 47%;
+      transform: translate3d(-50%, -50%, 0);
+      perspective: 900px;
+      z-index: 30;
+      touch-action: none;
+    }
+
+    .widget-ground-shadow {
+      position: absolute;
+      left: 50%;
+      bottom: -14px;
+      width: calc(var(--widget-size) * 0.84);
+      height: calc(var(--widget-size) * 0.18);
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0.2) 56%, transparent 76%);
+      filter: blur(11px);
+      pointer-events: none;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    }
+
+    .widget-anchor.dragging .widget-ground-shadow {
+      transform: translateX(-50%) translateY(15px) scale(1.1);
+      opacity: 0.4;
+    }
+
+    .widget-anchor.clutch-pressed .widget-ground-shadow {
+      transform: translateX(-50%) translateY(-2px) scale(0.92);
+      opacity: 0.82;
+    }
+
+    .widget-anchor.paused .widget-ground-shadow {
+      transform: translateX(-50%) translateY(-6px) scaleX(0.95) scaleY(1.28);
+      opacity: 0.78;
+    }
+
+    /* Main Physical Chassis Motion Wrapper */
+    .widget-motion {
+      position: relative;
+      width: var(--widget-size);
+      height: var(--widget-size);
+      transform-style: preserve-3d;
+      will-change: transform;
+      cursor: grab;
+      outline: none;
+    }
+    .widget-anchor.dragging .widget-motion { cursor: grabbing; }
+
+    /* Focus hairline halo */
+    .widget-motion:focus .cube-shell,
+    .widget-motion:focus-visible .cube-shell {
+      box-shadow:
+        0 0 0 1.5px var(--signal),
+        inset 0 1px 0 var(--chassis-rim-hi),
+        inset 0 -2px 4px var(--chassis-rim-lo),
+        0 20px 42px -10px rgba(0, 0, 0, 0.62);
+    }
+
+    /* Stationary 12-o'clock Signal Hairline Alignment Pip */
+    .zenith-pip {
+      position: absolute;
+      top: -10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 2px;
+      height: 7px;
+      border-radius: 1px;
+      background: rgba(161, 161, 170, 0.42);
+      pointer-events: none;
+      z-index: 12;
+      transition: background 0.2s ease, box-shadow 0.2s ease, height 0.2s ease, width 0.2s ease;
+    }
+
+    .widget-anchor.zenith-aligned .zenith-pip {
+      width: 16px;
+      height: 3px;
+      top: -8px;
+      border-radius: 1px;
+      background: var(--signal);
+      box-shadow: 0 0 10px var(--signal-glow);
+    }
+
+    .widget-anchor.custom-ratchet .zenith-pip {
+      width: 6px;
+      height: 3px;
+      top: -8px;
+      background: var(--dial-digit);
+      box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+    }
+
+    .widget-anchor.paused .zenith-pip {
+      opacity: 0.35;
+      box-shadow: none;
+    }
+
+    /* Milled metallic bottom rim (visible on push-clutch tilt-back pause) */
+    .cube-bottom-rim {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      bottom: -5px;
+      height: 14px;
+      border-radius: 0 0 20px 20px;
+      background: var(--bottom-rim-bg);
+      border-bottom: 1px solid var(--chassis-border);
+      z-index: 0;
+      opacity: 0.72;
+      transform: scaleY(0.38);
+      transform-origin: top center;
+      pointer-events: none;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+    }
+    .widget-anchor.paused .cube-bottom-rim {
+      opacity: 1;
+      transform: scaleY(1.35) translateY(2px);
+    }
+
+    /* Rotating CNC Housing */
+    .cube-shell-wrapper {
+      position: relative;
+      width: var(--widget-size);
+      height: var(--widget-size);
+      transform-style: preserve-3d;
+      will-change: transform;
+      z-index: 2;
+    }
+
+    .cube-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: var(--chassis-radius);
+      background: var(--chassis-bg);
+      border: 1px solid var(--chassis-border);
+      box-shadow:
+        inset 0 1px 0 var(--chassis-rim-hi),
+        inset 0 -2px 4px var(--chassis-rim-lo),
+        0 18px 38px -10px rgba(0, 0, 0, 0.62),
+        0 6px 14px -4px rgba(0, 0, 0, 0.42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: box-shadow 0.2s ease, background 0.35s ease, border-color 0.35s ease;
+    }
+
+    /* Subtle CNC hairline corner alignment marks (geek instrument detail) */
+    .corner-screw {
+      position: absolute;
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: var(--chassis-border);
+      pointer-events: none;
+    }
+    .corner-screw.tl { top: 14px; left: 14px; }
+    .corner-screw.tr { top: 14px; right: 14px; }
+    .corner-screw.bl { bottom: 14px; left: 14px; }
+    .corner-screw.br { bottom: 14px; right: 14px; }
+
+    /* ============================================================
+       4 ENGRAVED BEZEL PRESET EDGES (05 / 15 / 30 / 60)
+       ============================================================ */
+    .bezel-face {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      border-radius: 8px;
+      z-index: 4;
+      transition: background 0.14s ease;
+    }
+
+    .bezel-face[data-edge="0"] { top: 3px; left: 50%; transform: translateX(-50%); width: 58px; height: 28px; }
+    .bezel-face[data-edge="1"] { right: 3px; top: 50%; transform: translateY(-50%); width: 28px; height: 58px; }
+    .bezel-face[data-edge="2"] { bottom: 3px; left: 50%; transform: translateX(-50%); width: 58px; height: 28px; }
+    .bezel-face[data-edge="3"] { left: 3px; top: 50%; transform: translateY(-50%); width: 28px; height: 58px; }
+
+    .bezel-face:hover { background: var(--bezel-hover-bg); }
+
+    .bezel-face-label {
+      font-family: var(--font-mono);
+      font-size: calc(var(--widget-size) * 0.062);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--bezel-text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      will-change: transform;
+      transition: color 0.16s ease, text-shadow 0.16s ease;
+      pointer-events: none;
+    }
+
+    .bezel-face:hover .bezel-face-label { color: var(--bezel-text-hover); }
+
+    .bezel-face.is-zenith .bezel-face-label {
+      color: var(--bezel-text-zenith);
+      font-weight: 700;
+      text-shadow: 0 0 10px var(--signal-glow);
+    }
+
+    .bezel-face.lock-flash { background: var(--signal-soft); }
+    .bezel-face.lock-flash .bezel-face-label { color: var(--signal); }
+
+    /* ============================================================
+       RECESSED CIRCULAR MATTE OLED DIAL (60-TOOTH RATCHET RING)
+       ============================================================ */
+    .dial-recess {
+      position: relative;
+      width: var(--dial-size);
+      height: var(--dial-size);
+      border-radius: 50%;
+      background: var(--dial-bg);
+      box-shadow:
+        0 1px 0 var(--chassis-rim-hi),
+        inset 0 2px 7px rgba(0, 0, 0, 0.92),
+        inset 0 0 0 1.5px var(--dial-ring-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: pointer;
+      z-index: 5;
+      transition: transform 0.08s ease;
+    }
+
+    /* Physical Push-Clutch Center Dial Depression */
+    .widget-anchor.clutch-pressed .dial-recess {
+      transform: scale(0.965);
+      box-shadow:
+        0 0 0 var(--chassis-rim-hi),
+        inset 0 4px 12px rgba(0, 0, 0, 0.98),
+        inset 0 0 0 1.5px var(--signal);
+    }
+
+    .dial-screen {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+      transition: opacity 0.25s ease;
+    }
+    .widget-anchor.paused .dial-screen { opacity: 0.56; }
+
+    .dial-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    /* 60-tooth precision tick ring rotates 1:1 with trackpad fluid scrolling! */
+    #ratchetRingGroup {
+      transform-origin: 100px 100px;
+      will-change: transform;
+    }
+
+    .tick-line {
+      transition: stroke 0.1s ease, opacity 0.1s ease;
+    }
+
+    .ring-lock-arc {
+      fill: none;
+      stroke: var(--signal);
+      stroke-width: 1.8;
+      stroke-linecap: butt;
+      opacity: 0;
+      transition: opacity 0.14s ease;
+    }
+    .widget-anchor.adjusting .ring-lock-arc { opacity: 0.92; }
+
+    /* Center Dead-Center Readout */
+    .dial-readout {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .dial-status-row {
+      position: absolute;
+      top: 21.5%;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: calc(var(--dial-size) * 0.058);
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--dial-muted);
+    }
+
+    .dial-status-led {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: transparent;
+      transition: background 0.18s ease, box-shadow 0.18s ease;
+    }
+    .dial-status-led.on {
+      background: var(--signal);
+      box-shadow: 0 0 6px var(--signal-glow);
+    }
+
+    .dial-time {
+      font-family: var(--font-mono);
+      font-size: calc(var(--dial-size) * 0.246);
+      font-weight: 600;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      color: var(--dial-digit);
+      font-variant-numeric: tabular-nums;
+      transition: transform 0.09s cubic-bezier(0.22, 1, 0.36, 1), color 0.16s ease;
+    }
+    .dial-time.bump       { transform: scale(1.045); }
+    .dial-time.detent-hit { transform: scale(1.085); color: var(--signal); }
+
+    .colon-breathe { animation: colonBlink 2s ease-in-out infinite; }
+    @keyframes colonBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.28; } }
+
+    .dial-sub {
+      position: absolute;
+      bottom: 18.5%;
+      font-family: var(--font-mono);
+      font-size: calc(var(--dial-size) * 0.068);
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      color: var(--dial-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Detent / Lock Elastic Tension Micro-Gauge */
+    .tension-track {
+      position: absolute;
+      top: 64.5%;
+      width: 34px;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+      opacity: 0;
+      transition: opacity 0.12s ease;
+    }
+    .tension-track.visible { opacity: 1; }
+    .tension-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--signal);
+      transition: width 0.03s linear;
+    }
+
+    /* ============================================================
+       EPHEMERAL MECHANICAL KEYCAPS & TECHNICAL TELEMETRY PILLS
+       ============================================================ */
+    .widget-ephemeral-stack {
+      position: absolute;
+      top: calc(100% + 14px);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      width: max-content;
+      pointer-events: none;
+      z-index: 35;
+    }
+
+    .ephemeral-pill {
+      pointer-events: none;
+      display: none;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.03em;
+      background: rgba(14, 16, 20, 0.88);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: rgba(244, 244, 245, 0.9);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+      white-space: nowrap;
+      animation: pillIn 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .desktop-stage[data-wallpaper="studio-light"] .ephemeral-pill {
+      background: rgba(255, 255, 255, 0.92);
+      border-color: rgba(24, 24, 27, 0.12);
+      color: #18181b;
+    }
+
+    @keyframes pillIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .ephemeral-pill.show { display: inline-flex; pointer-events: auto; }
+
+    .ephemeral-pill .pill-action {
+      appearance: none;
+      border: 1px solid var(--signal);
+      background: var(--signal-soft);
+      color: var(--signal-text);
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .ephemeral-pill .pill-action {
+      color: #18181b;
+    }
+
+    /* 5 Mechanical Selector Keycaps (Physical Downstroke & Spring Rebound!) */
+    .mech-keys-rack {
+      padding: 5px 6px 7px;
+      gap: 5px;
+      border-radius: 8px;
+    }
+
+    .mech-keycap {
+      appearance: none;
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: linear-gradient(180deg, #24272e 0%, #17191e 100%);
+      color: rgba(244, 244, 245, 0.78);
+      padding: 4px 8px;
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      /* Physical keycap travel depth shadow */
+      box-shadow:
+        0 3px 0 #090a0c,
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      transform: translateY(0);
+      transition: transform 0.055s cubic-bezier(0.2, 0.9, 0.3, 1), box-shadow 0.055s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    .desktop-stage[data-wallpaper="studio-light"] .mech-keycap {
+      background: linear-gradient(180deg, #f4f4f5 0%, #e4e4e7 100%);
+      border-color: rgba(24, 24, 27, 0.16);
+      color: #27272a;
+      box-shadow: 0 3px 0 #a1a1aa, inset 0 1px 0 #ffffff;
+    }
+
+    .mech-keycap kbd {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      opacity: 0.58;
+    }
+
+    .mech-keycap.active {
+      border-color: var(--signal);
+      color: #ffffff;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .mech-keycap.active { color: #09090b; }
+    .mech-keycap.active kbd { color: var(--signal); opacity: 1; }
+
+    /* REAL MECHANICAL DOWNSTROKE DEPRESSION */
+    .mech-keycap.pressed,
+    .mech-keycap:active {
+      transform: translateY(3px);
+      box-shadow:
+        0 0 0 #090a0c,
+        inset 0 1px 3px rgba(0, 0, 0, 0.65);
+      border-color: var(--signal);
+    }
+
+    /* Completion subtle signal pulse */
+    @keyframes finishPulse {
+      0%, 100% { box-shadow: inset 0 1px 0 var(--chassis-rim-hi), 0 0 0 0 transparent, 0 18px 38px -10px rgba(0,0,0,0.62); }
+      50%      { box-shadow: inset 0 1px 0 var(--chassis-rim-hi), 0 0 0 2px var(--signal), 0 0 26px var(--signal-glow), 0 18px 38px -10px rgba(0,0,0,0.62); }
+    }
+    .widget-anchor.done .cube-shell { animation: finishPulse 1.3s ease-in-out infinite; }
+
+    /* Dismissible Bottom-Left Technical Guide */
+    .guide-card {
+      position: fixed;
+      left: 18px;
+      bottom: 20px;
+      max-width: 348px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: rgba(14, 16, 20, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: rgba(228, 228, 231, 0.84);
+      font-size: 11.5px;
+      line-height: 1.55;
+      z-index: 40;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .guide-card {
+      background: rgba(255, 255, 255, 0.82);
+      border-color: rgba(24, 24, 27, 0.09);
+      color: #27272a;
+    }
+    .guide-card.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
+
+    .guide-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .guide-close {
+      appearance: none; border: none; background: transparent;
+      color: inherit; opacity: 0.55; cursor: pointer; font-size: 14px;
+    }
+    .guide-close:hover { opacity: 1; }
+    .guide-list { margin: 0; padding-left: 15px; }
+    .guide-list li { margin: 3px 0; }
+    .guide-list code {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 0 4px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.09);
+    }
+    .desktop-stage[data-wallpaper="studio-light"] .guide-list code {
+      background: rgba(24, 24, 27, 0.08);
+    }
+
+    /* Size Variants */
+    .desktop-stage[data-size="sm"] { --widget-size: 168px; --chassis-radius: 30px; --dial-size: 110px; }
+    .desktop-stage[data-size="md"] { --widget-size: 208px; --chassis-radius: 38px; --dial-size: 138px; }
+    .desktop-stage[data-size="lg"] { --widget-size: 248px; --chassis-radius: 46px; --dial-size: 168px; }
+  </style>
+</head>
+<body>
+  <div class="desktop-stage" id="stage" data-theme="te-obsidian" data-wallpaper="obsidian-grid" data-size="md">
+    <!-- macOS Menu Bar -->
+    <header class="mac-menubar">
+      <div class="menubar-left">
+        <span class="menubar-brand"> LINKAGE // 01</span>
+        <span class="menubar-muted">机械直连桌面时计原型</span>
+      </div>
+      <div class="menubar-right">
+        <div class="menubar-telemetry">
+          <span class="led-dot" id="menubarLed"></span>
+          <span id="menubarStatus">NEUTRAL · 12:00</span>
+        </div>
+        <span id="menubarClock" style="font-family: var(--font-mono);">--:--</span>
+      </div>
+    </header>
+
+    <!-- Prototype Theme Switcher & Device Telemetry Bar -->
+    <div class="top-lab-bar">
+      <div class="theme-ribbon" id="themeRibbon" role="tablist" aria-label="极客工业主题切换">
+        <button class="theme-tab active" data-theme="te-obsidian" type="button">
+          <span class="swatch" style="background:#ff5a1f;"></span>TE-01 黑钛橙
+        </button>
+        <button class="theme-tab" data-theme="braun-66" type="button">
+          <span class="swatch" style="background:#d4d7d1; border:1px solid #f59e0b;"></span>BRAUN-66 铝灰
+        </button>
+        <button class="theme-tab" data-theme="osc-phosphor" type="button">
+          <span class="swatch" style="background:#22c55e;"></span>OSC-74 示波绿
+        </button>
+        <button class="theme-tab" data-theme="mono-00" type="button">
+          <span class="swatch" style="background:#ffffff;"></span>MONO-00 纯黑白
+        </button>
+      </div>
+
+      <div class="lab-right-actions">
+        <div class="device-badge" id="deviceBadge" title="自动识别当前使用的是滚轮鼠标还是触控板">
+          <span class="led-dot engaged" id="deviceDot"></span>
+          <span id="deviceText">INPUT: AUTO</span>
+        </div>
+        <button class="lab-btn" id="audioToggleBtn" type="button">SFX: ON</button>
+        <button class="lab-btn" id="labToggleBtn" type="button" aria-expanded="false" aria-controls="labDrawer">LAB</button>
+      </div>
+    </div>
+
+    <!-- Prototype Verification Drawer -->
+    <aside class="lab-drawer" id="labDrawer" aria-label="原型验证参数">
+      <div class="lab-section">
+        <div class="lab-label">输入设备力学模式</div>
+        <div class="seg-group" data-control="inputMode">
+          <button class="seg-btn active" data-val="auto" type="button">自动识别</button>
+          <button class="seg-btn" data-val="mouse" type="button">滚轮按格</button>
+          <button class="seg-btn" data-val="trackpad" type="button">触控板跟手</button>
+        </div>
+      </div>
+
+      <div class="lab-section">
+        <div class="lab-label">滚轮方向（上滚 / 上推）</div>
+        <div class="seg-group" data-control="wheelInvert">
+          <button class="seg-btn active" data-val="standard" type="button">标准（上加下减）</button>
+          <button class="seg-btn" data-val="inverted" type="button">反转方向</button>
+        </div>
+      </div>
+
+      <div class="lab-section">
+        <div class="lab-label">空挡（待机）中央显示</div>
+        <div class="seg-group" data-control="idleDisplay">
+          <button class="seg-btn active" data-val="clock" type="button">实时时钟</button>
+          <button class="seg-btn" data-val="timer" type="button">待机倒计时</button>
+        </div>
+      </div>
+
+      <div class="lab-section">
+        <div class="lab-label">尺寸 & 背景</div>
+        <div class="seg-group" data-control="size" style="margin-bottom:6px;">
+          <button class="seg-btn" data-val="sm" type="button">S 168</button>
+          <button class="seg-btn active" data-val="md" type="button">M 208</button>
+          <button class="seg-btn" data-val="lg" type="button">L 248</button>
+        </div>
+        <div class="seg-group" data-control="wallpaper">
+          <button class="seg-btn active" data-val="obsidian-grid" type="button">暗格桌垫</button>
+          <button class="seg-btn" data-val="sequoia-dark" type="button">深色壁纸</button>
+          <button class="seg-btn" data-val="studio-light" type="button">浅色壁纸</button>
+        </div>
+      </div>
+
+      <div class="lab-section">
+        <div class="lab-label">边界快速验收</div>
+        <div class="lab-row">
+          <button class="lab-action-btn" id="testFinishBtn" type="button">剩余 4s</button>
+          <button class="lab-action-btn" id="toNeutralBtn" type="button">回空挡</button>
+          <button class="lab-action-btn" id="centerWidgetBtn" type="button">居中</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ============================================================
+         THE INSTRUMENT (ZERO PERMANENT CLUTTER)
+         ============================================================ -->
+    <main class="widget-anchor" id="widgetAnchor">
+      <div class="widget-ground-shadow"></div>
+
+      <div
+        class="widget-motion"
+        id="widgetMotion"
+        role="application"
+        tabindex="0"
+        aria-label="机械直连桌面时计。四边刻字 05 15 30 60 点击旋至 12 点，咬合计时中需双击解锁；滚轮鼠标按格棘轮、触控板连续跟手；点击圆心或按空格键按压回弹切换离合暂停；聚焦后按 1 到 5 物理键帽换挡。"
+      >
+        <!-- Stationary 12-o'clock Signal Hairline Pip -->
+        <div class="zenith-pip" aria-hidden="true"></div>
+
+        <!-- Milled metallic bottom rim -->
+        <div class="cube-bottom-rim"></div>
+
+        <!-- Rotating CNC Chassis -->
+        <div class="cube-shell-wrapper" id="cubeShellWrapper">
+          <div class="cube-shell" id="cubeShell">
+            <span class="corner-screw tl"></span>
+            <span class="corner-screw tr"></span>
+            <span class="corner-screw bl"></span>
+            <span class="corner-screw br"></span>
+
+            <!-- 4 Laser-Etched Bezel Gear Faces (30 / 60 / 05 / 15) -->
+            <div class="bezel-face is-zenith" data-edge="0" data-min="30" role="button" aria-label="30 分钟档">
+              <span class="bezel-face-label">30</span>
+            </div>
+            <div class="bezel-face" data-edge="1" data-min="60" role="button" aria-label="60 分钟档">
+              <span class="bezel-face-label">60</span>
+            </div>
+            <div class="bezel-face" data-edge="2" data-min="5" role="button" aria-label="05 分钟档">
+              <span class="bezel-face-label">05</span>
+            </div>
+            <div class="bezel-face" data-edge="3" data-min="15" role="button" aria-label="15 分钟档">
+              <span class="bezel-face-label">15</span>
+            </div>
+
+            <!-- Recessed Circular Matte OLED Dial (Central Push-Clutch) -->
+            <div class="dial-recess" id="dialRecess">
+              <div class="dial-screen" id="dialScreen">
+                <svg class="dial-svg" viewBox="0 0 200 200" aria-hidden="true">
+                  <!-- 60-tooth precision ratchet scale (rotates smoothly with trackpad!) -->
+                  <g id="ratchetRingGroup"></g>
+                  <!-- Auto-engage lock progress hairline -->
+                  <circle
+                    id="lockArc"
+                    class="ring-lock-arc"
+                    cx="100"
+                    cy="100"
+                    r="69"
+                    stroke-dasharray="433.54"
+                    stroke-dashoffset="433.54"
+                    transform="rotate(-90 100 100)"
+                  />
+                </svg>
+
+                <div class="dial-readout">
+                  <div class="dial-status-row">
+                    <span class="dial-status-led" id="dialLed"></span>
+                    <span id="dialStatusText">NEUTRAL</span>
+                  </div>
+                  <div class="dial-time" id="dialTime">12:00</div>
+                  <div class="tension-track" id="tensionTrack">
+                    <div class="tension-fill" id="tensionFill"></div>
+                  </div>
+                  <div class="dial-sub" id="dialSub">30M</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contextual Ephemeral Stack -->
+      <div class="widget-ephemeral-stack" aria-live="polite">
+        <!-- Focused 1–5 Physical Mechanical Keycaps (with real Downstroke/Upstroke travel!) -->
+        <div class="ephemeral-pill mech-keys-rack" id="mechKeysRack" aria-label="聚焦换挡机械键帽">
+          <button type="button" class="mech-keycap" data-key-idx="0"><kbd>1</kbd><span>05</span></button>
+          <button type="button" class="mech-keycap" data-key-idx="1"><kbd>2</kbd><span>15</span></button>
+          <button type="button" class="mech-keycap" data-key-idx="2"><kbd>3</kbd><span>30</span></button>
+          <button type="button" class="mech-keycap" data-key-idx="3"><kbd>4</kbd><span>60</span></button>
+          <button type="button" class="mech-keycap" data-key-idx="4" id="memKeycap"><kbd>5</kbd><span id="memKeyLabel">25*</span></button>
+        </div>
+
+        <div class="ephemeral-pill" id="lockHintPill">
+          <span id="lockHintText">LOCKED · 双击切至 60M</span>
+        </div>
+
+        <div class="ephemeral-pill" id="audioUnlockPill" style="cursor:pointer;">
+          <span>CLICK ANYWHERE TO ENABLE MECHANICAL SFX</span>
+        </div>
+
+        <div class="ephemeral-pill" id="undoPill">
+          <span id="undoText">ENGAGED 30:00</span>
+          <button type="button" class="pill-action" id="undoBtn">UNDO [ESC]</button>
+        </div>
+
+        <div class="ephemeral-pill" id="donePill">
+          <span>CYCLE COMPLETE</span>
+          <button type="button" class="pill-action" id="break5Btn">05M BREAK</button>
+          <button type="button" class="pill-action" id="dismissDoneBtn">NEUTRAL</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Dismissible Concise Try Guide -->
+    <section class="guide-card" id="guideCard">
+      <div class="guide-header">
+        <span>MECHANICAL LINKAGE // 实测清单</span>
+        <button class="guide-close" id="guideCloseBtn" type="button" aria-label="隐藏">×</button>
+      </div>
+      <ul class="guide-list">
+        <li><b>滚轮鼠标</b>：1 格 = 1 齿绝不吞格；过 <code>05/15/30/60</code> 第 1 格顶壁弹回、第 2 格翻越；<code>Shift+滚轮</code> 直跳档位。</li>
+        <li><b>Mac 触控板</b>：双指慢搓，60 齿刻度环 1:1 连续跟手转动，入槽有磁吸阻尼，咬合态轻搓弹性顶手回弹。</li>
+        <li><b>键盘按压回弹</b>：聚焦后按住 <code>1–5</code> 或 <code>Space</code>，感受键帽/机身两段<b>压入触底 → 松手回弹</b>（<code>5</code> 为自动记忆档）。</li>
+        <li><b>四边双击防误触</b>：空挡单击四边旋至 12 点启动；咬合计时中单击撞锁弹回，<b>双击</b>解锁旋转切档。</li>
+      </ul>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ==============================================================
+         1. CONFIGURATION
+         ============================================================== */
+      // 4 symmetric bezel edges: [Top=0, Right=1, Bottom=2, Left=3]
+      const BEZEL_FACES = [30, 60, 5, 15];
+      // 4 fixed gears for keys 1–4; key 5 is dynamic memory gear (default 25m Pomodoro)
+      const FIXED_KEY_GEARS = [5, 15, 30, 60];
+
+      const MAX_MIN = 60;
+      const MIN_MIN = 1;
+      const AUTO_ENGAGE_MS = 860;
+      const DBL_CLICK_MS = 480;
+      const MOUSE_BREAKOUT_WINDOW_MS = 720;
+      const STORAGE_KEY = 'linkage_mech_proto_v3';
+
+      /* ==============================================================
+         2. MECHANICAL WEB AUDIO SYNTHESIZER (Downstroke / Upstroke / Ratchet / Lock)
+         ============================================================== */
+      class MechanicalAudio {
+        constructor() {
+          this.ctx = null;
+          this.enabled = true;
+          this.unlocked = false;
+        }
+
+        ensure() {
+          if (!this.ctx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            this.ctx = new Ctx();
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume().then(() => {
+              if (this.ctx && this.ctx.state === 'running') {
+                this.unlocked = true;
+                hideAudioUnlockPill();
+              }
+            }).catch(() => {});
+          } else if (this.ctx.state === 'running') {
+            this.unlocked = true;
+            hideAudioUnlockPill();
+          }
+          return this.ctx;
+        }
+
+        ready() {
+          if (!this.enabled) return false;
+          const ctx = this.ensure();
+          return !!(ctx && ctx.state === 'running');
+        }
+
+        noiseBurst(time, dur, freq, q, vol) {
+          const ctx = this.ctx;
+          const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+          const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+          const ch = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) {
+            ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.3);
+          }
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          const flt = ctx.createBiquadFilter();
+          flt.type = 'bandpass';
+          flt.frequency.setValueAtTime(freq, time);
+          flt.Q.setValueAtTime(q, time);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(vol, time);
+          g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+          src.connect(flt); flt.connect(g); g.connect(ctx.destination);
+          src.start(time);
+        }
+
+        // Mechanical switch DOWNSTROKE ("Thock" — pressing keycap or push-clutch)
+        playKeyDown(heavy = false) {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          this.noiseBurst(t, 0.012, heavy ? 1100 : 1850, 2.1, heavy ? 0.24 : 0.17);
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(heavy ? 165 : 220, t);
+          osc.frequency.exponentialRampToValueAtTime(heavy ? 58 : 88, t + 0.042);
+          g.gain.setValueAtTime(heavy ? 0.28 : 0.2, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.048);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + 0.052);
+        }
+
+        // Mechanical switch UPSTROKE ("Clack" — spring rebound on keyup / pointerup)
+        playKeyUp(heavy = false) {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          this.noiseBurst(t, 0.009, heavy ? 2900 : 3400, 2.6, heavy ? 0.16 : 0.11);
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(heavy ? 1180 : 1450, t);
+          osc.frequency.exponentialRampToValueAtTime(520, t + 0.018);
+          g.gain.setValueAtTime(heavy ? 0.095 : 0.065, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + 0.025);
+        }
+
+        // 1-tooth crisp ratchet click
+        playToothTick(dir = 1, subtle = false) {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          this.noiseBurst(t, 0.008, dir > 0 ? 3700 : 3100, 2.5, subtle ? 0.11 : 0.17);
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(dir > 0 ? 1820 : 1500, t);
+          osc.frequency.exponentialRampToValueAtTime(640, t + 0.014);
+          g.gain.setValueAtTime(subtle ? 0.055 : 0.085, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.016);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + 0.018);
+        }
+
+        // Deep detent groove snap
+        playDetentSnap() {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          this.noiseBurst(t, 0.014, 2400, 1.9, 0.28);
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(160, t);
+          osc.frequency.exponentialRampToValueAtTime(62, t + 0.058);
+          g.gain.setValueAtTime(0.3, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.066);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + 0.07);
+        }
+
+        // Groove wall / Lock pawl stop ("咔-哒" metallic recoil block!)
+        playLockedRecoil() {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          [0, 0.036].forEach((off, i) => {
+            const at = t + off;
+            this.noiseBurst(at, 0.008, i === 0 ? 1950 : 1280, 3.0, 0.17);
+            const osc = ctx.createOscillator(), g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(i === 0 ? 500 : 340, at);
+            osc.frequency.exponentialRampToValueAtTime(175, at + 0.022);
+            g.gain.setValueAtTime(0.11, at);
+            g.gain.exponentialRampToValueAtTime(0.0001, at + 0.026);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(at); osc.stop(at + 0.028);
+          });
+        }
+
+        // Subtle elastic strain tick (trackpad pushing against detent or lock)
+        playStrainTick() {
+          if (!this.ready()) return;
+          this.noiseBurst(this.ctx.currentTime, 0.005, 1180, 3.2, 0.045);
+        }
+
+        // Bezel 90°/180° rotation & clutch engagement thud
+        playBezelEngage(doubleTurn = false) {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          this.noiseBurst(t, 0.022, 920, 1.3, 0.06);
+          const land = t + (doubleTurn ? 0.13 : 0.09);
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(142, land);
+          osc.frequency.exponentialRampToValueAtTime(52, land + 0.074);
+          g.gain.setValueAtTime(0.32, land);
+          g.gain.exponentialRampToValueAtTime(0.0001, land + 0.085);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(land); osc.stop(land + 0.09);
+          this.noiseBurst(land, 0.015, 1750, 1.7, 0.17);
+        }
+
+        // Auto-engage confirmation click
+        playClutchLock() {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          this.noiseBurst(t, 0.01, 2800, 2.2, 0.14);
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(740, t);
+          osc.frequency.exponentialRampToValueAtTime(1108, t + 0.055);
+          g.gain.setValueAtTime(0.065, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + 0.12);
+        }
+
+        // Desk settle after drag
+        playDeskSettle() {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          const osc = ctx.createOscillator(), g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(102, t);
+          osc.frequency.exponentialRampToValueAtTime(46, t + 0.05);
+          g.gain.setValueAtTime(0.14, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.055);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(t); osc.stop(t + 0.06);
+        }
+
+        // Crisp minimalist lab chime when timer hits 00:00
+        playComplete() {
+          if (!this.ready()) return;
+          const ctx = this.ctx, t = ctx.currentTime;
+          [587.33, 880, 1174.66].forEach((freq, i) => {
+            const at = t + i * 0.14;
+            const osc = ctx.createOscillator(), g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, at);
+            g.gain.setValueAtTime(0.001, at);
+            g.gain.linearRampToValueAtTime(0.11, at + 0.012);
+            g.gain.exponentialRampToValueAtTime(0.0001, at + 0.65);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(at); osc.stop(at + 0.68);
+          });
+        }
+      }
+
+      const audio = new MechanicalAudio();
+
+      /* ==============================================================
+         3. DOM REFERENCES
+         ============================================================== */
+      const stage = document.getElementById('stage');
+      const widgetAnchor = document.getElementById('widgetAnchor');
+      const widgetMotion = document.getElementById('widgetMotion');
+      const cubeShellWrapper = document.getElementById('cubeShellWrapper');
+      const cubeShell = document.getElementById('cubeShell');
+      const dialRecess = document.getElementById('dialRecess');
+      const dialScreen = document.getElementById('dialScreen');
+      const ratchetRingGroup = document.getElementById('ratchetRingGroup');
+      const lockArc = document.getElementById('lockArc');
+      const dialLed = document.getElementById('dialLed');
+      const dialStatusText = document.getElementById('dialStatusText');
+      const dialTime = document.getElementById('dialTime');
+      const dialSub = document.getElementById('dialSub');
+      const tensionTrack = document.getElementById('tensionTrack');
+      const tensionFill = document.getElementById('tensionFill');
+
+      const menubarLed = document.getElementById('menubarLed');
+      const menubarStatus = document.getElementById('menubarStatus');
+      const menubarClock = document.getElementById('menubarClock');
+
+      const themeRibbon = document.getElementById('themeRibbon');
+      const deviceText = document.getElementById('deviceText');
+      const audioToggleBtn = document.getElementById('audioToggleBtn');
+      const labToggleBtn = document.getElementById('labToggleBtn');
+      const labDrawer = document.getElementById('labDrawer');
+      const testFinishBtn = document.getElementById('testFinishBtn');
+      const toNeutralBtn = document.getElementById('toNeutralBtn');
+      const centerWidgetBtn = document.getElementById('centerWidgetBtn');
+
+      const mechKeysRack = document.getElementById('mechKeysRack');
+      const keycapEls = Array.from(mechKeysRack.querySelectorAll('.mech-keycap'));
+      const memKeyLabel = document.getElementById('memKeyLabel');
+      const lockHintPill = document.getElementById('lockHintPill');
+      const lockHintText = document.getElementById('lockHintText');
+      const audioUnlockPill = document.getElementById('audioUnlockPill');
+      const undoPill = document.getElementById('undoPill');
+      const undoText = document.getElementById('undoText');
+      const undoBtn = document.getElementById('undoBtn');
+      const donePill = document.getElementById('donePill');
+      const break5Btn = document.getElementById('break5Btn');
+      const dismissDoneBtn = document.getElementById('dismissDoneBtn');
+      const guideCard = document.getElementById('guideCard');
+      const guideCloseBtn = document.getElementById('guideCloseBtn');
+
+      const bezelFaceEls = Array.from(document.querySelectorAll('.bezel-face'));
+      const bezelLabelEls = bezelFaceEls.map((el) => el.querySelector('.bezel-face-label'));
+
+      /* ==============================================================
+         4. BUILD 60-TOOTH PRECISION MECHANICAL SCALE (SVG)
+         ============================================================== */
+      const tickEls = [];
+      function build60ToothScale() {
+        const cx = 100, cy = 100;
+        for (let i = 0; i < 60; i++) {
+          // 0 is at 12 o'clock (-90deg), going clockwise 6deg per minute/tooth
+          const angleDeg = -90 + i * 6;
+          const rad = (angleDeg * Math.PI) / 180;
+          const isMajor = i % 5 === 0;
+          const isQuarter = i % 15 === 0;
+          const rOuter = 91;
+          const rInner = isQuarter ? 77.5 : (isMajor ? 80 : 84);
+
+          const x1 = cx + rInner * Math.cos(rad);
+          const y1 = cy + rInner * Math.sin(rad);
+          const x2 = cx + rOuter * Math.cos(rad);
+          const y2 = cy + rOuter * Math.sin(rad);
+
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          line.setAttribute('x1', x1.toFixed(2));
+          line.setAttribute('y1', y1.toFixed(2));
+          line.setAttribute('x2', x2.toFixed(2));
+          line.setAttribute('y2', y2.toFixed(2));
+          line.setAttribute('stroke-width', isQuarter ? '2.2' : (isMajor ? '1.7' : '1.15'));
+          line.setAttribute('stroke-linecap', 'butt');
+          line.setAttribute('class', 'tick-line');
+          ratchetRingGroup.appendChild(line);
+          tickEls.push({ el: line, isMajor, isQuarter });
+        }
+      }
+      build60ToothScale();
+
+      /* ==============================================================
+         5. APPLICATION, INPUT LINKAGE & PHYSICS STATE
+         ============================================================== */
+      const state = {
+        mode: 'idle',           // 'idle' (Neutral) | 'adjusting' | 'running' (Engaged/Locked) | 'paused' (Disengaged) | 'done'
+        totalSeconds: 30 * 60,
+        remainingSeconds: 30 * 60,
+        fluidMinutes: 30,       // Continuous fractional minute for 1:1 trackpad following!
+        memoryMin: 25,          // Key 5 auto-remembered custom duration (defaults to 25m Pomodoro)
+        zenithFaceIdx: 0,       // 0:30, 1:60, 2:05, 3:15
+        lastTickAt: null,
+
+        // Preferences
+        theme: 'te-obsidian',
+        wallpaper: 'obsidian-grid',
+        size: 'md',
+        inputMode: 'auto',      // 'auto' | 'mouse' | 'trackpad'
+        detectedInput: 'mouse', // Live auto-detected hardware
+        wheelInvert: 'standard',// 'standard' | 'inverted'
+        idleDisplay: 'clock',   // 'clock' | 'timer'
+        soundEnabled: true,
+
+        // Desktop position
+        posX: 0,
+        posY: 0,
+
+        // Wheel / Trackpad detector & detent state
+        lastWheelAt: 0,
+        rapidStreamCount: 0,
+        mouseDetentResist: null,   // { min, dir, at }
+        mouseLockResist: null,     // { dir, at }
+        mouseFastCount: 0,
+        tpDetentEscapeAccum: 0,
+        tpLockPushAccum: 0,
+        tpDwellUntil: 0,
+        lastStrainSoundAt: 0,
+
+        // Auto-engage timer
+        engageStartAt: 0,
+        engageTimerId: null,
+
+        // Running-state bezel double-click protection
+        lastLockedBezelClick: null,
+        lockHintTimer: null,
+
+        // Undo recovery
+        undoSnapshot: null,
+        undoHideTimer: null,
+
+        // Physical pressed keys tracking
+        heldKeys: new Set(),
+      };
+
+      const phys = {
+        hoverX: 0, hoverY: 0, targetHoverX: 0, targetHoverY: 0,
+        dragSwayZ: 0, targetDragSwayZ: 0, dragLift: 0, targetDragLift: 0,
+        strainZ: 0, targetStrainZ: 0,
+        pauseTiltX: 0, targetPauseTiltX: 0,
+        pressDepth: 0, targetPressDepth: 0, // Physical Z/Y press-down for clutch!
+
+        shellRollZ: 0, targetShellRollZ: 0, shellVelZ: 0,
+        screenCounterZ: 0, screenVelZ: 0,
+
+        // Subtle 1:1 fluid visual rotation of the 60-tooth ratchet ring during trackpad glide
+        ratchetVisualAngle: 0,
+        targetRatchetVisualAngle: 0,
+
+        bounceY: 0, bounceVelY: 0,
+      };
+
+      function getAllDetentMinutes() {
+        const set = new Set(FIXED_KEY_GEARS);
+        set.add(state.memoryMin);
+        return Array.from(set).sort((a, b) => a - b);
+      }
+
+      /* ==============================================================
+         6. PERSISTENCE
+         ============================================================== */
+      function clampPosX(x) { const h = window.innerWidth / 2 - 130; return Math.max(-h, Math.min(h, x)); }
+      function clampPosY(y) { const h = window.innerHeight / 2 - 140; return Math.max(-h + 22, Math.min(h - 20, y)); }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            mode: state.mode === 'adjusting' ? 'running' : state.mode,
+            totalSeconds: state.totalSeconds,
+            remainingSeconds: state.remainingSeconds,
+            memoryMin: state.memoryMin,
+            zenithFaceIdx: state.zenithFaceIdx,
+            savedAt: Date.now(),
+            posX: state.posX, posY: state.posY,
+            theme: state.theme, wallpaper: state.wallpaper, size: state.size,
+            inputMode: state.inputMode, wheelInvert: state.wheelInvert,
+            idleDisplay: state.idleDisplay, soundEnabled: state.soundEnabled,
+          }));
+        } catch (_) {}
+      }
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const p = JSON.parse(raw);
+          if (typeof p.posX === 'number' && typeof p.posY === 'number') {
+            state.posX = clampPosX(p.posX); state.posY = clampPosY(p.posY);
+          }
+          if (['te-obsidian', 'braun-66', 'osc-phosphor', 'mono-00'].includes(p.theme)) state.theme = p.theme;
+          if (['obsidian-grid', 'sequoia-dark', 'studio-light'].includes(p.wallpaper)) state.wallpaper = p.wallpaper;
+          if (['sm', 'md', 'lg'].includes(p.size)) state.size = p.size;
+          if (['auto', 'mouse', 'trackpad'].includes(p.inputMode)) state.inputMode = p.inputMode;
+          if (['standard', 'inverted'].includes(p.wheelInvert)) state.wheelInvert = p.wheelInvert;
+          if (['clock', 'timer'].includes(p.idleDisplay)) state.idleDisplay = p.idleDisplay;
+          if (typeof p.soundEnabled === 'boolean') { state.soundEnabled = p.soundEnabled; audio.enabled = p.soundEnabled; }
+          if (typeof p.memoryMin === 'number' && p.memoryMin >= MIN_MIN && p.memoryMin <= MAX_MIN) {
+            state.memoryMin = Math.round(p.memoryMin);
+          }
+          if (typeof p.zenithFaceIdx === 'number' && p.zenithFaceIdx >= 0 && p.zenithFaceIdx < 4) {
+            state.zenithFaceIdx = p.zenithFaceIdx;
+            const a = -state.zenithFaceIdx * 90;
+            phys.targetShellRollZ = phys.shellRollZ = a;
+            phys.screenCounterZ = -a;
+          }
+          if (typeof p.totalSeconds === 'number' && p.totalSeconds >= 60) {
+            state.totalSeconds = Math.min(MAX_MIN * 60, p.totalSeconds);
+          }
+          if (typeof p.remainingSeconds === 'number') {
+            let rem = p.remainingSeconds;
+            if (p.mode === 'running' && typeof p.savedAt === 'number') {
+              rem = Math.max(0, rem - Math.floor((Date.now() - p.savedAt) / 1000));
+            }
+            state.remainingSeconds = rem;
+            state.fluidMinutes = Math.max(1, rem / 60);
+            if (p.mode === 'running') state.mode = rem > 0 ? 'running' : 'done';
+            else if (p.mode === 'paused' && rem > 0) state.mode = 'paused';
+            else if (p.mode === 'done') state.mode = 'done';
+            else { state.mode = 'idle'; state.remainingSeconds = state.totalSeconds; }
+          }
+        } catch (_) {}
+      }
+
+      /* ==============================================================
+         7. RENDER UI & 60-TOOTH PRECISION SCALE
+         ============================================================== */
+      function pad2(n) { return String(n).padStart(2, '0'); }
+      function fmtMMSS(sec) {
+        const s = Math.max(0, Math.ceil(sec));
+        return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`;
+      }
+      function getWallClock() {
+        const d = new Date();
+        return {
+          hh: pad2(d.getHours()),
+          mm: pad2(d.getMinutes()),
+          ss: d.getSeconds(),
+          date: `${pad2(d.getMonth() + 1)}.${pad2(d.getDate())}`,
+        };
+      }
+
+      function updateUI() {
+        const wc = getWallClock();
+        const clockStr = `${wc.hh}:${wc.mm}`;
+        menubarClock.textContent = clockStr;
+
+        const curMin = state.mode === 'adjusting'
+          ? Math.round(state.remainingSeconds / 60)
+          : Math.round(state.totalSeconds / 60);
+        const bezelMatchIdx = BEZEL_FACES.indexOf(curMin);
+        const isZenithAligned = (state.mode === 'idle') || (bezelMatchIdx === state.zenithFaceIdx);
+        const isCustomRatchet = state.mode !== 'idle' && bezelMatchIdx === -1;
+
+        widgetAnchor.classList.toggle('paused', state.mode === 'paused');
+        widgetAnchor.classList.toggle('adjusting', state.mode === 'adjusting');
+        widgetAnchor.classList.toggle('done', state.mode === 'done');
+        widgetAnchor.classList.toggle('zenith-aligned', isZenithAligned);
+        widgetAnchor.classList.toggle('custom-ratchet', isCustomRatchet);
+
+        phys.targetPauseTiltX = state.mode === 'paused' ? 46 : 0;
+
+        // 4 Bezel Faces Zenith highlight
+        bezelFaceEls.forEach((el, idx) => {
+          el.classList.toggle('is-zenith', idx === state.zenithFaceIdx && !isCustomRatchet);
+        });
+
+        // Dead-center time & minimal status
+        dialLed.classList.toggle('on', state.mode === 'running' || state.mode === 'done');
+
+        if (state.mode === 'idle') {
+          const zMin = BEZEL_FACES[state.zenithFaceIdx];
+          dialStatusText.textContent = state.idleDisplay === 'clock' ? 'NEUTRAL' : 'READY';
+          if (state.idleDisplay === 'clock') {
+            dialTime.innerHTML = `${wc.hh}<span class="colon-breathe">:</span>${wc.mm}`;
+            dialSub.textContent = `${pad2(zMin)}M READY`;
+          } else {
+            dialTime.textContent = `${pad2(zMin)}:00`;
+            dialSub.textContent = clockStr;
+          }
+        } else {
+          dialTime.textContent = fmtMMSS(state.remainingSeconds);
+          dialSub.textContent = clockStr;
+          if (state.mode === 'adjusting') {
+            dialStatusText.textContent = getAllDetentMinutes().includes(curMin) ? `DETENT ${pad2(curMin)}M` : 'WINDING';
+          } else if (state.mode === 'running') {
+            dialStatusText.textContent = 'LOCKED';
+          } else if (state.mode === 'paused') {
+            dialStatusText.textContent = 'CLUTCH OFF';
+          } else if (state.mode === 'done') {
+            dialStatusText.textContent = 'COMPLETE';
+          }
+        }
+
+        // 60-Tooth Precision Scale illumination
+        if (state.mode === 'idle' && state.idleDisplay === 'clock') {
+          tickEls.forEach(({ el, isMajor }, i) => {
+            if (i === wc.ss) {
+              el.setAttribute('stroke', 'var(--signal)');
+              el.setAttribute('opacity', '1');
+            } else if (i === (wc.ss + 59) % 60) {
+              el.setAttribute('stroke', 'var(--tick-on)');
+              el.setAttribute('opacity', '0.35');
+            } else {
+              el.setAttribute('stroke', isMajor ? 'var(--tick-major-off)' : 'var(--tick-off)');
+              el.setAttribute('opacity', '1');
+            }
+          });
+        } else {
+          let litTeeth = 0;
+          if (state.mode === 'idle') {
+            litTeeth = BEZEL_FACES[state.zenithFaceIdx];
+          } else if (state.mode === 'adjusting') {
+            litTeeth = Math.max(1, Math.min(60, Math.round(state.remainingSeconds / 60)));
+          } else if (state.mode === 'done') {
+            litTeeth = 0;
+          } else {
+            const frac = state.totalSeconds > 0 ? state.remainingSeconds / state.totalSeconds : 0;
+            litTeeth = Math.max(frac > 0 ? 1 : 0, Math.round(frac * 60));
+          }
+
+          tickEls.forEach(({ el, isMajor }, i) => {
+            if (i < litTeeth) {
+              // Leading edge tooth glows with single signature signal color!
+              const isHead = i === litTeeth - 1;
+              el.setAttribute('stroke', isHead ? 'var(--signal)' : 'var(--tick-on)');
+              el.setAttribute('opacity', isHead ? '1' : '0.88');
+            } else {
+              el.setAttribute('stroke', isMajor ? 'var(--tick-major-off)' : 'var(--tick-off)');
+              el.setAttribute('opacity', '1');
+            }
+          });
+        }
+
+        // Menu bar telemetry
+        menubarLed.className = 'led-dot';
+        if (state.mode === 'running') {
+          menubarLed.classList.add('engaged');
+          menubarStatus.textContent = `LOCKED · ${fmtMMSS(state.remainingSeconds)}`;
+        } else if (state.mode === 'paused') {
+          menubarLed.classList.add('paused');
+          menubarStatus.textContent = `CLUTCH OFF · ${fmtMMSS(state.remainingSeconds)}`;
+        } else if (state.mode === 'adjusting') {
+          menubarStatus.textContent = `RATCHET · ${fmtMMSS(state.remainingSeconds)}`;
+        } else if (state.mode === 'done') {
+          menubarLed.classList.add('done');
+          menubarStatus.textContent = `COMPLETE · 00:00`;
+        } else {
+          menubarStatus.textContent = `NEUTRAL · ${clockStr}`;
+        }
+
+        // Focused 5-Keycap rack sync
+        memKeyLabel.textContent = `${pad2(state.memoryMin)}*`;
+        const activeKeyIdx = state.mode === 'idle'
+          ? -1
+          : (FIXED_KEY_GEARS.indexOf(curMin) !== -1
+              ? FIXED_KEY_GEARS.indexOf(curMin)
+              : (curMin === state.memoryMin ? 4 : -1));
+        keycapEls.forEach((el, idx) => {
+          el.classList.toggle('active', idx === activeKeyIdx && state.mode !== 'done');
+        });
+        updateMechKeysVisibility();
+        donePill.classList.toggle('show', state.mode === 'done');
+
+        // Stage & Lab Controls
+        stage.dataset.theme = state.theme;
+        stage.dataset.wallpaper = state.wallpaper;
+        stage.dataset.size = state.size;
+        audioToggleBtn.textContent = state.soundEnabled ? 'SFX: ON' : 'SFX: OFF';
+
+        const activeEngine = getActiveInputEngine();
+        const modeTag = state.inputMode === 'auto' ? 'AUTO' : 'LOCK';
+        deviceText.textContent = `${modeTag}: ${activeEngine === 'mouse' ? 'MOUSE RATCHET' : 'TRACKPAD FLUID'}`;
+
+        themeRibbon.querySelectorAll('.theme-tab').forEach((t) => {
+          t.classList.toggle('active', t.dataset.theme === state.theme);
+        });
+        document.querySelectorAll('.seg-group').forEach((g) => {
+          const k = g.dataset.control;
+          g.querySelectorAll('.seg-btn').forEach((b) => {
+            b.classList.toggle('active', b.dataset.val === state[k]);
+          });
+        });
+      }
+
+      function bumpDigits(isDetent = false) {
+        dialTime.classList.remove('bump', 'detent-hit');
+        void dialTime.offsetWidth;
+        dialTime.classList.add(isDetent ? 'detent-hit' : 'bump');
+        setTimeout(() => dialTime.classList.remove('bump', 'detent-hit'), 150);
+      }
+
+      /* ==============================================================
+         8. EPHEMERAL PILLS & RECOVERY
+         ============================================================== */
+      function showAudioUnlockPillIfNeeded() {
+        if (state.soundEnabled && !audio.unlocked) audioUnlockPill.classList.add('show');
+      }
+      function hideAudioUnlockPill() { audioUnlockPill.classList.remove('show'); }
+
+      function updateMechKeysVisibility() {
+        const focused = document.activeElement === widgetMotion;
+        mechKeysRack.classList.toggle('show', focused && state.mode !== 'done');
+      }
+
+      function showLockHint(msg) {
+        clearTimeout(state.lockHintTimer);
+        lockHintText.textContent = msg;
+        lockHintPill.classList.add('show');
+        state.lockHintTimer = setTimeout(() => lockHintPill.classList.remove('show'), 2200);
+      }
+      function hideLockHint() { clearTimeout(state.lockHintTimer); lockHintPill.classList.remove('show'); }
+
+      function showUndoPill(label) {
+        if (!state.undoSnapshot) return;
+        clearTimeout(state.undoHideTimer);
+        const prev = state.undoSnapshot.mode === 'idle' ? 'NEUTRAL' : fmtMMSS(state.undoSnapshot.remainingSeconds);
+        undoText.textContent = `${label} (PREV ${prev})`;
+        undoPill.classList.add('show');
+        state.undoHideTimer = setTimeout(() => {
+          undoPill.classList.remove('show');
+          state.undoSnapshot = null;
+        }, 4400);
+      }
+      function dismissUndoPill() { clearTimeout(state.undoHideTimer); undoPill.classList.remove('show'); }
+
+      function performUndo() {
+        if (!state.undoSnapshot) return;
+        cancelAutoEngage();
+        hideLockHint();
+        const s = state.undoSnapshot;
+        state.undoSnapshot = null;
+        state.mode = s.mode;
+        state.totalSeconds = s.totalSeconds;
+        state.remainingSeconds = s.remainingSeconds;
+        state.fluidMinutes = Math.max(1, s.remainingSeconds / 60);
+        state.lastTickAt = performance.now();
+        if (typeof s.zenithFaceIdx === 'number') rotateBezelToZenith(s.zenithFaceIdx, false);
+        dismissUndoPill();
+        audio.playKeyUp(true);
+        updateUI();
+        saveState();
+      }
+
+      function showTension(ratio) {
+        tensionTrack.classList.add('visible');
+        tensionFill.style.width = `${Math.min(100, Math.round(ratio * 100))}%`;
+      }
+      function hideTension() {
+        tensionTrack.classList.remove('visible');
+        tensionFill.style.width = '0%';
+      }
+
+      /* ==============================================================
+         9. BEZEL ROTATION & GEAR ENGAGEMENT
+         ============================================================== */
+      function shortestAngleDelta(faceIdx) {
+        const desired = ((-faceIdx * 90) % 360 + 360) % 360;
+        const current = ((phys.targetShellRollZ % 360) + 360) % 360;
+        let d = desired - current;
+        if (d > 180) d -= 360;
+        if (d <= -180) d += 360;
+        return d;
+      }
+
+      function rotateBezelToZenith(faceIdx, withSound = true) {
+        if (faceIdx < 0 || faceIdx >= BEZEL_FACES.length) return;
+        const delta = shortestAngleDelta(faceIdx);
+        phys.targetShellRollZ += delta;
+        const doubleTurn = Math.abs(delta) === 180;
+        phys.bounceVelY = delta === 0 ? -2.8 : (doubleTurn ? -5.8 : -4.4);
+        state.zenithFaceIdx = faceIdx;
+        if (withSound) audio.playBezelEngage(doubleTurn);
+      }
+
+      function engageGearMinutes(targetMin, explicitFaceIdx = null) {
+        audio.ensure();
+        cancelAutoEngage();
+        hideLockHint();
+        phys.targetRatchetVisualAngle = 0;
+
+        const faceIdx = explicitFaceIdx !== null ? explicitFaceIdx : BEZEL_FACES.indexOf(targetMin);
+
+        if (state.mode === 'running' || state.mode === 'paused') {
+          state.undoSnapshot = {
+            mode: state.mode,
+            totalSeconds: state.totalSeconds,
+            remainingSeconds: state.remainingSeconds,
+            zenithFaceIdx: state.zenithFaceIdx,
+          };
+        } else {
+          state.undoSnapshot = null;
+          dismissUndoPill();
+        }
+
+        state.totalSeconds = targetMin * 60;
+        state.remainingSeconds = targetMin * 60;
+        state.fluidMinutes = targetMin;
+        state.mode = 'running';
+        state.lastTickAt = performance.now();
+
+        if (faceIdx !== -1) rotateBezelToZenith(faceIdx, true);
+        else {
+          phys.bounceVelY = -3.8;
+          audio.playDetentSnap();
+        }
+
+        bumpDigits(true);
+        updateUI();
+        saveState();
+        if (state.undoSnapshot) showUndoPill(`${pad2(targetMin)}:00`);
+      }
+
+      // Click on one of the 4 Bezel Faces (Single-click in Neutral/Paused; Double-click when Locked/Running!)
+      function handleBezelClick(faceIdx) {
+        const targetMin = BEZEL_FACES[faceIdx];
+        const now = performance.now();
+
+        if (state.mode === 'running') {
+          const prev = state.lastLockedBezelClick;
+          if (prev && prev.faceIdx === faceIdx && (now - prev.time) <= DBL_CLICK_MS) {
+            state.lastLockedBezelClick = null;
+            engageGearMinutes(targetMin, faceIdx);
+            return;
+          }
+
+          // Locked mechanical recoil!
+          state.lastLockedBezelClick = { faceIdx, time: now };
+          audio.playLockedRecoil();
+          const d = shortestAngleDelta(faceIdx);
+          const dir = d === 0 ? 1 : Math.sign(d);
+          phys.targetStrainZ = dir * 6.5;
+          setTimeout(() => { phys.targetStrainZ = 0; }, 125);
+
+          const el = bezelFaceEls[faceIdx];
+          if (el) { el.classList.add('lock-flash'); setTimeout(() => el.classList.remove('lock-flash'), 240); }
+
+          const same = faceIdx === state.zenithFaceIdx && Math.round(state.totalSeconds / 60) === targetMin;
+          showLockHint(same ? `LOCKED ${pad2(targetMin)}M · 双击重开` : `LOCKED · 双击切至 ${pad2(targetMin)}M`);
+          return;
+        }
+
+        state.lastLockedBezelClick = null;
+        engageGearMinutes(targetMin, faceIdx);
+      }
+
+      /* ==============================================================
+         10. DUAL-MODE WHEEL ENGINE: NOTCHED MOUSE vs 1:1 FLUID TRACKPAD
+         ============================================================== */
+      function getActiveInputEngine() {
+        return state.inputMode === 'auto' ? state.detectedInput : state.inputMode;
+      }
+
+      function detectInputHardware(e, now) {
+        const dt = now - state.lastWheelAt;
+        state.lastWheelAt = now;
+        const absY = Math.abs(e.deltaY);
+        const absX = Math.abs(e.deltaX);
+
+        if (e.deltaMode !== 0) {
+          // Line / page mode -> unmistakably a discrete scroll-wheel mouse
+          state.rapidStreamCount = 0;
+          state.detectedInput = 'mouse';
+          return;
+        }
+
+        // High-frequency smooth stream (< 32ms intervals, small deltas or horizontal micro-drift) => Trackpad!
+        const hasFraction = !Number.isInteger(e.deltaY);
+        if (dt < 32 && (absY < 26 || hasFraction || absX > 0)) {
+          state.rapidStreamCount = Math.min(8, state.rapidStreamCount + 1);
+          if (state.rapidStreamCount >= 2 || hasFraction || absX > 0) {
+            state.detectedInput = 'trackpad';
+          }
+        } else if (dt > 52 && absX === 0) {
+          state.rapidStreamCount = 0;
+          state.detectedInput = 'mouse';
+        }
+      }
+
+      function cancelAutoEngage() {
+        if (state.engageTimerId) { clearTimeout(state.engageTimerId); state.engageTimerId = null; }
+        state.engageStartAt = 0;
+        lockArc.style.strokeDashoffset = '433.54';
+      }
+
+      function scheduleAutoEngage() {
+        cancelAutoEngage();
+        state.engageStartAt = performance.now();
+        state.engageTimerId = setTimeout(() => {
+          state.engageTimerId = null;
+          state.engageStartAt = 0;
+          lockArc.style.strokeDashoffset = '433.54';
+          if (state.mode === 'adjusting') {
+            const finalMin = Math.max(MIN_MIN, Math.min(MAX_MIN, Math.round(state.remainingSeconds / 60)));
+            state.totalSeconds = finalMin * 60;
+            state.remainingSeconds = finalMin * 60;
+            state.fluidMinutes = finalMin;
+            // Remember custom duration in Key 5 Memory Gear!
+            if (!FIXED_KEY_GEARS.includes(finalMin)) {
+              state.memoryMin = finalMin;
+            }
+            state.mode = 'running';
+            state.lastTickAt = performance.now();
+            phys.targetRatchetVisualAngle = 0;
+            audio.playClutchLock();
+            updateUI();
+            saveState();
+            if (state.undoSnapshot) showUndoPill(`${pad2(finalMin)}:00`);
+          }
+        }, AUTO_ENGAGE_MS);
+      }
+
+      function enterAdjustingMode(snapshotIfActive = true) {
+        if (state.mode === 'adjusting') return;
+        if (snapshotIfActive && (state.mode === 'running' || state.mode === 'paused')) {
+          state.undoSnapshot = {
+            mode: state.mode,
+            totalSeconds: state.totalSeconds,
+            remainingSeconds: state.remainingSeconds,
+            zenithFaceIdx: state.zenithFaceIdx,
+          };
+        } else {
+          state.undoSnapshot = null;
+        }
+        const startMin = state.mode === 'idle'
+          ? BEZEL_FACES[state.zenithFaceIdx]
+          : Math.max(1, Math.round(state.remainingSeconds / 60));
+        state.mode = 'adjusting';
+        state.remainingSeconds = startMin * 60;
+        state.totalSeconds = startMin * 60;
+        state.fluidMinutes = startMin;
+      }
+
+      function commitMinuteValue(nextMin, dir, subtleSound = false) {
+        const clamped = Math.max(MIN_MIN, Math.min(MAX_MIN, nextMin));
+        const prevMin = Math.round(state.remainingSeconds / 60);
+        if (clamped === prevMin) {
+          phys.targetStrainZ = dir * 4.5;
+          setTimeout(() => { phys.targetStrainZ = 0; }, 110);
+          audio.playLockedRecoil();
+          return false;
+        }
+
+        state.remainingSeconds = clamped * 60;
+        state.totalSeconds = clamped * 60;
+        state.fluidMinutes = clamped;
+
+        const detents = getAllDetentMinutes();
+        const isDetent = detents.includes(clamped);
+        const bezelIdx = BEZEL_FACES.indexOf(clamped);
+
+        if (isDetent) {
+          if (bezelIdx !== -1) rotateBezelToZenith(bezelIdx, false);
+          else phys.bounceVelY = -3.2;
+          audio.playDetentSnap();
+          bumpDigits(true);
+        } else {
+          audio.playToothTick(dir, subtleSound);
+          bumpDigits(false);
+          phys.targetStrainZ = dir * 1.4;
+          setTimeout(() => { phys.targetStrainZ = 0; }, 75);
+        }
+
+        updateUI();
+        scheduleAutoEngage();
+        return true;
+      }
+
+      /* ENGINE A: NOTCHED SCROLL-WHEEL MOUSE (1 physical notch = 1 exact tooth, notch-based detents!) */
+      function handleMouseWheelNotch(e, now) {
+        // Classic mouse wheel: roll UP/forward (deltaY < 0) => +1 minute
+        let dir = e.deltaY < 0 ? 1 : -1;
+        if (state.wheelInvert === 'inverted') dir = -dir;
+
+        // Shift + Mouse Wheel: jump directly across preset detents!
+        if (e.shiftKey) {
+          enterAdjustingMode(true);
+          const curMin = Math.round(state.remainingSeconds / 60);
+          const detents = getAllDetentMinutes();
+          let target;
+          if (dir > 0) target = detents.find((m) => m > curMin) ?? detents[detents.length - 1];
+          else target = [...detents].reverse().find((m) => m < curMin) ?? detents[0];
+          commitMinuteValue(target, dir, false);
+          return;
+        }
+
+        // Running (Locked) guard: 1st notch recoils, 2nd deliberate notch breaks lock!
+        if (state.mode === 'running') {
+          const prev = state.mouseLockResist;
+          if (prev && prev.dir === dir && (now - prev.at) <= MOUSE_BREAKOUT_WINDOW_MS) {
+            state.mouseLockResist = null;
+            hideTension();
+            enterAdjustingMode(true);
+            audio.playKeyUp(false);
+            updateUI();
+            scheduleAutoEngage();
+            return;
+          }
+          state.mouseLockResist = { dir, at: now };
+          audio.playLockedRecoil();
+          phys.targetStrainZ = dir * 5.2;
+          showTension(0.5);
+          showLockHint('LOCKED · 再拨一格破锁微调');
+          setTimeout(() => { phys.targetStrainZ = 0; hideTension(); }, 180);
+          return;
+        }
+
+        enterAdjustingMode(true);
+        const curMin = Math.round(state.remainingSeconds / 60);
+        const detents = getAllDetentMinutes();
+        const onDetent = detents.includes(curMin);
+
+        // Notch-based Magnetic Detent Groove: 1st notch pushes groove wall & recoils, 2nd notch escapes!
+        if (onDetent) {
+          const prev = state.mouseDetentResist;
+          if (prev && prev.min === curMin && prev.dir === dir && (now - prev.at) <= MOUSE_BREAKOUT_WINDOW_MS) {
+            // 2nd notch -> cleanly escape groove!
+            state.mouseDetentResist = null;
+            hideTension();
+            commitMinuteValue(curMin + dir, dir, false);
+            return;
+          }
+          // 1st notch -> tangible wall resistance!
+          state.mouseDetentResist = { min: curMin, dir, at: now };
+          audio.playLockedRecoil();
+          phys.targetStrainZ = dir * 5.8;
+          showTension(0.55);
+          setTimeout(() => { phys.targetStrainZ = 0; }, 130);
+          clearTimeout(state._mTensionTimer);
+          state._mTensionTimer = setTimeout(hideTension, 460);
+          scheduleAutoEngage();
+          return;
+        }
+
+        // Normal 1-notch = 1-tooth exact step!
+        state.mouseDetentResist = null;
+        commitMinuteValue(curMin + dir, dir, false);
+      }
+
+      /* ENGINE B: MAC TRACKPAD (1:1 Fluid Direct-Follow Dial + Magnetic Well Damping!) */
+      function handleTrackpadFluid(e, now) {
+        // macOS Natural Trackpad: push 2 fingers UP => deltaY > 0 => +minutes
+        let signed = e.deltaY;
+        if (state.wheelInvert === 'inverted') signed = -signed;
+        signed = Math.max(-55, Math.min(55, signed));
+        const dir = Math.sign(signed);
+        if (dir === 0) return;
+
+        // Running (Locked) elastic spring-back under fingers!
+        if (state.mode === 'running') {
+          state.tpLockPushAccum += signed;
+          const wakeThreshold = 68;
+          const ratio = Math.min(1, Math.abs(state.tpLockPushAccum) / wakeThreshold);
+          // 1:1 elastic deflection right under your fingers!
+          phys.targetStrainZ = Math.sign(state.tpLockPushAccum) * ratio * 5.2;
+          phys.targetRatchetVisualAngle = Math.sign(state.tpLockPushAccum) * ratio * 8;
+          showTension(ratio);
+
+          if (Math.abs(state.tpLockPushAccum) < wakeThreshold) {
+            if (now - state.lastStrainSoundAt > 95) {
+              audio.playStrainTick();
+              state.lastStrainSoundAt = now;
+            }
+            clearTimeout(state._tpWakeReset);
+            state._tpWakeReset = setTimeout(() => {
+              state.tpLockPushAccum = 0;
+              phys.targetStrainZ = 0;
+              phys.targetRatchetVisualAngle = 0;
+              hideTension();
+            }, 220);
+            return;
+          }
+
+          state.tpLockPushAccum = 0;
+          phys.targetStrainZ = 0;
+          hideTension();
+          enterAdjustingMode(true);
+          audio.playKeyUp(false);
+          updateUI();
+          scheduleAutoEngage();
+          return;
+        }
+
+        enterAdjustingMode(true);
+        const curInt = Math.round(state.remainingSeconds / 60);
+        const detents = getAllDetentMinutes();
+        const onDetent = detents.includes(curInt);
+
+        // Inside magnetic detent dwell (catches trackpad flick momentum squarely!)
+        if (onDetent && now < state.tpDwellUntil) {
+          phys.targetStrainZ = dir * 3.4;
+          phys.targetRatchetVisualAngle = dir * 4;
+          showTension(0.25);
+          scheduleAutoEngage();
+          return;
+        }
+
+        if (onDetent) {
+          const escapeThreshold = 108;
+          state.tpDetentEscapeAccum += signed;
+          const ratio = Math.min(1, Math.abs(state.tpDetentEscapeAccum) / escapeThreshold);
+          // Visible elastic strain following fingers inside the magnetic well
+          phys.targetStrainZ = Math.sign(state.tpDetentEscapeAccum) * ratio * 5.8;
+          phys.targetRatchetVisualAngle = Math.sign(state.tpDetentEscapeAccum) * ratio * 5.5;
+          showTension(ratio);
+
+          if (ratio > 0.25 && now - state.lastStrainSoundAt > 95) {
+            audio.playStrainTick();
+            state.lastStrainSoundAt = now;
+          }
+
+          if (Math.abs(state.tpDetentEscapeAccum) >= escapeThreshold) {
+            const escDir = Math.sign(state.tpDetentEscapeAccum);
+            state.tpDetentEscapeAccum = 0;
+            phys.targetStrainZ = 0;
+            hideTension();
+            commitMinuteValue(curInt + escDir, escDir, true);
+          } else {
+            scheduleAutoEngage();
+          }
+
+          clearTimeout(state._tpDetentDecay);
+          state._tpDetentDecay = setTimeout(() => {
+            phys.targetStrainZ = 0;
+            phys.targetRatchetVisualAngle = 0;
+            hideTension();
+            state.tpDetentEscapeAccum *= 0.25;
+          }, 210);
+          return;
+        }
+
+        // Smooth 1:1 continuous direct-following between detents!
+        hideTension();
+        const pxPerMinute = 32;
+        const prevInt = Math.round(state.fluidMinutes);
+        state.fluidMinutes = Math.max(MIN_MIN, Math.min(MAX_MIN, state.fluidMinutes + signed / pxPerMinute));
+        const nextInt = Math.round(state.fluidMinutes);
+
+        // 1:1 visual micro-rotation of the 60-tooth scale following sub-minute finger travel!
+        const fracOffset = state.fluidMinutes - nextInt; // -0.5 .. +0.5
+        phys.targetRatchetVisualAngle = fracOffset * 6;  // 6deg per tooth
+
+        if (nextInt !== prevInt) {
+          const stepDir = Math.sign(nextInt - prevInt);
+          // Clamp to catch any detent crossed in a single frame
+          const target = prevInt + stepDir;
+          state.fluidMinutes = target;
+          if (detents.includes(target)) {
+            state.tpDwellUntil = now + 200;
+            state.tpDetentEscapeAccum = 0;
+            phys.targetRatchetVisualAngle = 0;
+          }
+          commitMinuteValue(target, stepDir, true);
+        } else {
+          scheduleAutoEngage();
+        }
+      }
+
+      function handleWidgetWheel(e) {
+        e.preventDefault();
+        audio.ensure();
+        showAudioUnlockPillIfNeeded();
+        hideLockHint();
+        if (Math.abs(e.deltaY) < 0.4) return;
+
+        const now = performance.now();
+        detectInputHardware(e, now);
+        const engine = getActiveInputEngine();
+
+        if (engine === 'mouse') handleMouseWheelNotch(e, now);
+        else handleTrackpadFluid(e, now);
+
+        // Refresh telemetry pill without heavy re-render
+        const tag = state.inputMode === 'auto' ? 'AUTO' : 'LOCK';
+        deviceText.textContent = `${tag}: ${engine === 'mouse' ? 'MOUSE RATCHET' : 'TRACKPAD FLUID'}`;
+      }
+
+      /* ==============================================================
+         11. CENTRAL PUSH-CLUTCH (Physical Downstroke -> Upstroke Rebound!)
+         ============================================================== */
+      function pressClutchDown() {
+        widgetAnchor.classList.add('clutch-pressed');
+        phys.targetPressDepth = 1;
+        audio.playKeyDown(true);
+      }
+
+      function releaseClutchAndToggle() {
+        widgetAnchor.classList.remove('clutch-pressed');
+        phys.targetPressDepth = 0;
+        audio.playKeyUp(true);
+        phys.bounceVelY = -3.4;
+
+        dismissUndoPill();
+        hideLockHint();
+
+        if (state.mode === 'done') {
+          state.mode = 'idle';
+          state.remainingSeconds = BEZEL_FACES[state.zenithFaceIdx] * 60;
+          state.totalSeconds = state.remainingSeconds;
+          updateUI(); saveState();
+          return;
+        }
+        if (state.mode === 'adjusting') {
+          cancelAutoEngage();
+          const finalMin = Math.max(MIN_MIN, Math.min(MAX_MIN, Math.round(state.remainingSeconds / 60)));
+          state.totalSeconds = finalMin * 60;
+          state.remainingSeconds = finalMin * 60;
+          if (!FIXED_KEY_GEARS.includes(finalMin)) state.memoryMin = finalMin;
+          state.mode = 'running';
+          state.lastTickAt = performance.now();
+          updateUI(); saveState();
+          return;
+        }
+        if (state.mode === 'idle') {
+          const zMin = BEZEL_FACES[state.zenithFaceIdx];
+          state.totalSeconds = zMin * 60;
+          state.remainingSeconds = zMin * 60;
+          state.fluidMinutes = zMin;
+          state.mode = 'running';
+          state.lastTickAt = performance.now();
+          updateUI(); saveState();
+          return;
+        }
+        if (state.mode === 'running') {
+          state.mode = 'paused';
+          updateUI(); saveState();
+          return;
+        }
+        if (state.mode === 'paused') {
+          state.mode = 'running';
+          state.lastTickAt = performance.now();
+          updateUI(); saveState();
+        }
+      }
+
+      /* ==============================================================
+         12. POINTER INTERACTION (DRAG / BEZEL CLICK / PUSH-CLUTCH DIAL)
+         ============================================================== */
+      let dragState = null;
+
+      widgetMotion.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        audio.ensure();
+        hideAudioUnlockPill();
+        widgetMotion.focus({ preventScroll: true });
+        updateMechKeysVisibility();
+
+        const bezelEl = e.target.closest('.bezel-face');
+        const dialEl = e.target.closest('#dialRecess');
+
+        dragState = {
+          pointerId: e.pointerId,
+          startX: e.clientX, startY: e.clientY,
+          originX: state.posX, originY: state.posY,
+          lastX: e.clientX,
+          moved: false,
+          bezelFaceIdx: bezelEl ? Number(bezelEl.dataset.edge) : -1,
+          hitDial: Boolean(dialEl),
+        };
+
+        if (dragState.hitDial) {
+          pressClutchDown();
+        }
+        widgetMotion.setPointerCapture(e.pointerId);
+      });
+
+      widgetMotion.addEventListener('pointermove', (e) => {
+        if (dragState && dragState.pointerId === e.pointerId) {
+          const dx = e.clientX - dragState.startX;
+          const dy = e.clientY - dragState.startY;
+          if (!dragState.moved && Math.hypot(dx, dy) > 6) {
+            dragState.moved = true;
+            // Cancel clutch press if user started dragging the widget!
+            if (dragState.hitDial) {
+              widgetAnchor.classList.remove('clutch-pressed');
+              phys.targetPressDepth = 0;
+            }
+            widgetAnchor.classList.add('dragging');
+            phys.targetDragLift = 1;
+          }
+          if (dragState.moved) {
+            const vx = e.clientX - dragState.lastX;
+            dragState.lastX = e.clientX;
+            state.posX = clampPosX(dragState.originX + dx);
+            state.posY = clampPosY(dragState.originY + dy);
+            phys.targetDragSwayZ = Math.max(-11, Math.min(11, vx * 0.48));
+          }
+          return;
+        }
+
+        // Subtle cursor-proximity tilt
+        const rect = cubeShell.getBoundingClientRect();
+        if (rect.width > 0) {
+          const nx = (e.clientX - rect.left) / rect.width;
+          const ny = (e.clientY - rect.top) / rect.height;
+          phys.targetHoverY = (nx - 0.5) * 6.5;
+          phys.targetHoverX = (0.5 - ny) * 6.5;
+        }
+      });
+
+      function endPointer(e) {
+        if (!dragState || dragState.pointerId !== e.pointerId) return;
+        const { moved, bezelFaceIdx, hitDial } = dragState;
+        dragState = null;
+
+        if (widgetMotion.hasPointerCapture(e.pointerId)) {
+          widgetMotion.releasePointerCapture(e.pointerId);
+        }
+
+        if (moved) {
+          widgetAnchor.classList.remove('dragging');
+          phys.targetDragLift = 0;
+          phys.targetDragSwayZ = 0;
+          phys.bounceVelY = 3.0;
+          audio.playDeskSettle();
+          saveState();
+          return;
+        }
+
+        if (bezelFaceIdx >= 0) {
+          handleBezelClick(bezelFaceIdx);
+        } else if (hitDial) {
+          releaseClutchAndToggle();
+        }
+      }
+
+      widgetMotion.addEventListener('pointerup', endPointer);
+      widgetMotion.addEventListener('pointercancel', endPointer);
+      widgetMotion.addEventListener('pointerleave', () => { phys.targetHoverX = 0; phys.targetHoverY = 0; });
+      widgetMotion.addEventListener('wheel', handleWidgetWheel, { passive: false });
+      widgetMotion.addEventListener('focus', updateMechKeysVisibility);
+      widgetMotion.addEventListener('blur', updateMechKeysVisibility);
+
+      // Clicking physical keycaps on screen also does Downstroke -> Upstroke!
+      mechKeysRack.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const cap = e.target.closest('.mech-keycap');
+        if (!cap) return;
+        audio.ensure();
+        cap.classList.add('pressed');
+        audio.playKeyDown(false);
+        const idx = Number(cap.dataset.keyIdx);
+        const min = idx < 4 ? FIXED_KEY_GEARS[idx] : state.memoryMin;
+        engageGearMinutes(min);
+      });
+      mechKeysRack.addEventListener('pointerup', (e) => {
+        keycapEls.forEach((c) => {
+          if (c.classList.contains('pressed')) {
+            c.classList.remove('pressed');
+            audio.playKeyUp(false);
+          }
+        });
+        widgetMotion.focus({ preventScroll: true });
+      });
+      mechKeysRack.addEventListener('pointerleave', () => {
+        keycapEls.forEach((c) => c.classList.remove('pressed'));
+      });
+
+      /* ==============================================================
+         13. KEYBOARD PHYSICAL TWO-STAGE LINKAGE (DOWNSTROKE + UPSTROKE!)
+         ============================================================== */
+      function parseKeyGearNum(e) {
+        const m = /^(Digit|Numpad)([1-5])$/.exec(e.code);
+        if (m) return Number(m[2]);
+        if (/^[1-5]$/.test(e.key)) return Number(e.key);
+        return 0;
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        audio.ensure();
+        hideAudioUnlockPill();
+
+        const focused = document.activeElement === widgetMotion;
+
+        // Focused 1–5 Physical Keycap Downstroke!
+        if (focused && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          const num = parseKeyGearNum(e);
+          if (num >= 1 && num <= 5) {
+            e.preventDefault();
+            if (e.repeat || state.heldKeys.has(`gear-${num}`)) return;
+            state.heldKeys.add(`gear-${num}`);
+
+            const cap = keycapEls[num - 1];
+            if (cap) cap.classList.add('pressed');
+            audio.playKeyDown(false);
+
+            const targetMin = num <= 4 ? FIXED_KEY_GEARS[num - 1] : state.memoryMin;
+            const curMin = Math.round(state.totalSeconds / 60);
+            if (state.mode === 'running' && curMin === targetMin) {
+              phys.bounceVelY = -2.4;
+              bumpDigits(true);
+            } else {
+              engageGearMinutes(targetMin);
+            }
+            return;
+          }
+        }
+
+        // Space = Central Push-Clutch Downstroke (press & hold depresses body, keyup springs & toggles!)
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (e.repeat || state.heldKeys.has('Space')) return;
+          state.heldKeys.add('Space');
+          pressClutchDown();
+          return;
+        }
+
+        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          enterAdjustingMode(true);
+          const curMin = Math.round(state.remainingSeconds / 60);
+          commitMinuteValue(curMin + 1, 1, false);
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          enterAdjustingMode(true);
+          const curMin = Math.round(state.remainingSeconds / 60);
+          commitMinuteValue(curMin - 1, -1, false);
+        } else if (e.key === 'Escape') {
+          if (state.undoSnapshot) performUndo();
+          else if (state.mode === 'done' || state.mode === 'paused') {
+            state.mode = 'idle';
+            audio.playKeyUp(true);
+            updateUI(); saveState();
+          } else if (labDrawer.classList.contains('open')) {
+            toggleLab(false);
+          }
+        } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+          if (state.undoSnapshot) { e.preventDefault(); performUndo(); }
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        // Space Upstroke -> Spring rebound & toggle clutch!
+        if (e.code === 'Space' && state.heldKeys.has('Space')) {
+          state.heldKeys.delete('Space');
+          releaseClutchAndToggle();
+          return;
+        }
+
+        // 1–5 Keycap Upstroke -> Spring back up + light mechanical clack!
+        const num = parseKeyGearNum(e);
+        if (num >= 1 && num <= 5 && state.heldKeys.has(`gear-${num}`)) {
+          state.heldKeys.delete(`gear-${num}`);
+          const cap = keycapEls[num - 1];
+          if (cap) cap.classList.remove('pressed');
+          audio.playKeyUp(false);
+        }
+      });
+
+      window.addEventListener('blur', () => {
+        // Clean release if window loses focus while holding key
+        state.heldKeys.clear();
+        keycapEls.forEach((c) => c.classList.remove('pressed'));
+        widgetAnchor.classList.remove('clutch-pressed');
+        phys.targetPressDepth = 0;
+      });
+
+      /* ==============================================================
+         14. 60FPS PHYSICS & TIMER LOOP
+         ============================================================== */
+      let lastFrame = performance.now();
+      let lastDispSec = -1;
+      let lastWallSec = -1;
+
+      function loop(now) {
+        const dt = Math.min(0.05, (now - lastFrame) / 1000);
+        lastFrame = now;
+
+        const wallSec = Math.floor(Date.now() / 1000);
+        if (wallSec !== lastWallSec) {
+          lastWallSec = wallSec;
+          if (state.mode === 'idle' || wallSec % 15 === 0) updateUI();
+        }
+
+        if (state.mode === 'running') {
+          if (state.lastTickAt === null) state.lastTickAt = now;
+          const dSec = (now - state.lastTickAt) / 1000;
+          state.lastTickAt = now;
+          state.remainingSeconds = Math.max(0, state.remainingSeconds - dSec);
+
+          const whole = Math.ceil(state.remainingSeconds);
+          if (whole !== lastDispSec) {
+            lastDispSec = whole;
+            updateUI();
+            if (whole % 5 === 0) saveState();
+          }
+
+          if (state.remainingSeconds <= 0) {
+            state.remainingSeconds = 0;
+            state.mode = 'done';
+            audio.playComplete();
+            phys.bounceVelY = -5.0;
+            updateUI(); saveState();
+          }
+        } else {
+          state.lastTickAt = null;
+        }
+
+        if (state.mode === 'adjusting' && state.engageStartAt > 0) {
+          const p = Math.min(1, (now - state.engageStartAt) / AUTO_ENGAGE_MS);
+          lockArc.style.strokeDashoffset = (433.54 * (1 - p)).toFixed(1);
+        }
+
+        // Smooth mechanical springs
+        const lerp = (a, b, f) => a + (b - a) * Math.min(1, f * dt * 60);
+        phys.hoverX = lerp(phys.hoverX, phys.targetHoverX, 0.14);
+        phys.hoverY = lerp(phys.hoverY, phys.targetHoverY, 0.14);
+        phys.dragSwayZ = lerp(phys.dragSwayZ, phys.targetDragSwayZ, 0.16);
+        phys.dragLift = lerp(phys.dragLift, phys.targetDragLift, 0.18);
+        phys.strainZ = lerp(phys.strainZ, phys.targetStrainZ, 0.28);
+        phys.pauseTiltX = lerp(phys.pauseTiltX, phys.targetPauseTiltX, 0.16);
+        phys.pressDepth = lerp(phys.pressDepth, phys.targetPressDepth, 0.38);
+        phys.ratchetVisualAngle = lerp(phys.ratchetVisualAngle, phys.targetRatchetVisualAngle, 0.28);
+
+        if (dragState && dragState.moved) {
+          phys.targetDragSwayZ = lerp(phys.targetDragSwayZ, 0, 0.18);
+        }
+
+        // Damped harmonic spring for outer chassis 90°/180° roll
+        const rForce = (phys.targetShellRollZ - phys.shellRollZ) * 230;
+        phys.shellVelZ = (phys.shellVelZ + rForce * dt) * Math.pow(0.0007, dt);
+        phys.shellRollZ += phys.shellVelZ * dt;
+
+        // Gyro-stabilized inner dial screen
+        const sForce = (-phys.shellRollZ - phys.screenCounterZ) * 165;
+        phys.screenVelZ = (phys.screenVelZ + sForce * dt) * Math.pow(0.001, dt);
+        phys.screenCounterZ += phys.screenVelZ * dt;
+
+        // Vertical mechanical rebound bounce
+        const bForce = (0 - phys.bounceY) * 280;
+        phys.bounceVelY = (phys.bounceVelY + bForce * dt) * Math.pow(0.0007, dt);
+        phys.bounceY += phys.bounceVelY * dt;
+
+        // Apply GPU transforms
+        widgetAnchor.style.transform =
+          `translate3d(calc(-50% + ${state.posX.toFixed(1)}px), calc(-50% + ${(state.posY + phys.bounceY).toFixed(1)}px), 0)`;
+
+        const rx = phys.hoverX * (1 - phys.dragLift * 0.8) + phys.pauseTiltX;
+        const ry = phys.hoverY * (1 - phys.dragLift * 0.8);
+        const rz = phys.dragSwayZ + phys.strainZ;
+        const scale = 1 + phys.dragLift * 0.04 - phys.pressDepth * 0.042 - (phys.pauseTiltX / 46) * 0.03;
+        const ty = -phys.dragLift * 9 + phys.pressDepth * 4 + (phys.pauseTiltX / 46) * 10;
+
+        widgetMotion.style.transform =
+          `translateY(${ty.toFixed(2)}px) scale(${scale.toFixed(4)}) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
+
+        cubeShellWrapper.style.transform = `rotateZ(${phys.shellRollZ.toFixed(2)}deg)`;
+        dialScreen.style.transform = `rotateZ(${phys.screenCounterZ.toFixed(2)}deg)`;
+        ratchetRingGroup.style.transform = `rotate(${phys.ratchetVisualAngle.toFixed(2)}deg)`;
+
+        const upright = `rotateZ(${(-phys.shellRollZ).toFixed(2)}deg)`;
+        for (let i = 0; i < bezelLabelEls.length; i++) bezelLabelEls[i].style.transform = upright;
+
+        requestAnimationFrame(loop);
+      }
+
+      /* ==============================================================
+         15. LAB & THEME WIRING
+         ============================================================== */
+      function toggleLab(force) {
+        const next = typeof force === 'boolean' ? force : !labDrawer.classList.contains('open');
+        labDrawer.classList.toggle('open', next);
+        labToggleBtn.setAttribute('aria-expanded', String(next));
+      }
+
+      themeRibbon.addEventListener('click', (e) => {
+        const tab = e.target.closest('.theme-tab');
+        if (!tab) return;
+        audio.ensure();
+        audio.playKeyDown(false);
+        setTimeout(() => audio.playKeyUp(false), 55);
+        state.theme = tab.dataset.theme;
+        updateUI(); saveState();
+      });
+
+      labToggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        audio.ensure();
+        toggleLab();
+      });
+
+      audioToggleBtn.addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        audio.enabled = state.soundEnabled;
+        if (state.soundEnabled) { audio.ensure(); setTimeout(() => audio.playToothTick(1), 20); }
+        else hideAudioUnlockPill();
+        updateUI(); saveState();
+      });
+
+      document.addEventListener('pointerdown', (e) => {
+        audio.ensure();
+        hideAudioUnlockPill();
+        if (labDrawer.classList.contains('open') && !labDrawer.contains(e.target) && !labToggleBtn.contains(e.target)) {
+          toggleLab(false);
+        }
+      });
+
+      document.querySelectorAll('.seg-group').forEach((g) => {
+        const k = g.dataset.control;
+        g.addEventListener('click', (e) => {
+          const b = e.target.closest('.seg-btn');
+          if (!b) return;
+          audio.ensure();
+          audio.playToothTick(1);
+          state[k] = b.dataset.val;
+          updateUI(); saveState();
+        });
+      });
+
+      testFinishBtn.addEventListener('click', () => {
+        audio.ensure();
+        cancelAutoEngage(); dismissUndoPill(); hideLockHint();
+        state.totalSeconds = 5 * 60;
+        state.remainingSeconds = 4;
+        state.mode = 'running';
+        state.lastTickAt = performance.now();
+        rotateBezelToZenith(2, false);
+        audio.playToothTick(1);
+        updateUI(); toggleLab(false);
+      });
+
+      toNeutralBtn.addEventListener('click', () => {
+        audio.ensure();
+        cancelAutoEngage(); dismissUndoPill(); hideLockHint();
+        state.mode = 'idle';
+        audio.playKeyUp(true);
+        updateUI(); saveState(); toggleLab(false);
+      });
+
+      centerWidgetBtn.addEventListener('click', () => {
+        audio.ensure();
+        state.posX = 0; state.posY = 0;
+        phys.bounceVelY = -3.8;
+        audio.playDeskSettle();
+        saveState();
+      });
+
+      undoBtn.addEventListener('click', performUndo);
+      break5Btn.addEventListener('click', () => engageGearMinutes(5, 2));
+      dismissDoneBtn.addEventListener('click', () => {
+        audio.ensure();
+        state.mode = 'idle';
+        state.remainingSeconds = BEZEL_FACES[state.zenithFaceIdx] * 60;
+        state.totalSeconds = state.remainingSeconds;
+        audio.playKeyUp(true);
+        updateUI(); saveState();
+      });
+      guideCloseBtn.addEventListener('click', () => guideCard.classList.add('hidden'));
+
+      window.addEventListener('resize', () => {
+        state.posX = clampPosX(state.posX);
+        state.posY = clampPosY(state.posY);
+      });
+
+      /* ==============================================================
+         16. BOOTSTRAP
+         ============================================================== */
+      loadState();
+      updateUI();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
