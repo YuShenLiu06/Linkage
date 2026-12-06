@@ -204,28 +204,7 @@ final class LinkagePanel: NSPanel {
     }
 }
 
-/// Custom NSHostingView ensuring hover tracking & pointer-exit clean reset.
+/// Lightweight NSHostingView allowing immediate first-click interaction without mouseMoved overhead.
 final class LinkageHostingView<Content: View>: NSHostingView<Content> {
-    private var tracking: NSTrackingArea?
-    var onMouseExit: (() -> Void)?
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        tracking = area
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        onMouseExit?()
-    }
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

@@ -94,12 +94,14 @@ struct InstrumentView: View {
                     let vx = mouseX - lastScreenMouseX
                     lastScreenMouseX = mouseX
                     engine.targetDragSwayZ = max(-6, min(6, Double(vx) * 0.28))
+                    engine.wakeHighRefresh()
                     onMoveWindowDrag()
                 }
                 .onEnded { _ in
                     isDraggingWindow = false
                     engine.targetDragLift = 0
                     engine.targetDragSwayZ = 0
+                    engine.wakeHighRefresh()
                     onEndWindowDrag()
                 }
         )

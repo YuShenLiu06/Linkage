@@ -1,5 +1,5 @@
 import AppKit
-import Combine
+import CoreGraphics
 import SwiftUI
 import LinkageCore
 
@@ -14,7 +14,7 @@ struct LinkageMain {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private static let defaultsKey = "linkage_native_settings_v1"
 
     private let engine = TimerEngine()
@@ -22,11 +22,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var panel: LinkagePanel!
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
+
+    // Demand-driven dual-frequency loop: 120Hz while physically animating, 1Hz coalesced when calm/occluded!
     private var frameTimer: Timer?
+    private var isHighRefreshRunning: Bool = false
     private var lastFrameUptime: Double = ProcessInfo.processInfo.systemUptime
+    private var lastStatusTitle: String = ""
+    private var isScreenAsleep: Bool = false
+
     private var dragOriginOnBegin: NSPoint = .zero
     private var dragMouseScreenOnBegin: NSPoint = .zero
-    private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         loadPersistedSettings()
@@ -40,21 +45,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.savePersistedSettings()
             self?.updateStatusItemTitle()
         }
+        engine.onWakeHighRefresh = { [weak self] in
+            self?.ensureHighRefreshLoop()
+        }
 
         setupDesktopPanel()
         setupMenuBarItem()
-        startPhysicsLoop()
+        setupVisibilityObservers()
 
-        // Observe timer ticks / mode / stopwatch changes for live menu bar readout
-        Publishers.CombineLatest4(engine.$mode, engine.$remainingSeconds, engine.$elapsedSeconds, engine.$wallMinute)
-            .throttle(for: .milliseconds(250), scheduler: RunLoop.main, latest: true)
-            .sink { [weak self] _, _, _, _ in
-                self?.updateStatusItemTitle()
-            }
-            .store(in: &cancellables)
+        evaluatePanelVisibility()
+        startCalmLoop()
+        updateStatusItemTitle()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        frameTimer?.invalidate()
         savePersistedSettings()
     }
 
@@ -79,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.dragOriginOnBegin = self.panel.frame.origin
                 self.dragMouseScreenOnBegin = NSEvent.mouseLocation
+                self.ensureHighRefreshLoop()
             },
             onMoveWindowDrag: { [weak self] in
                 guard let self else { return }
@@ -94,19 +100,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.sound.handle(.deskSettle)
                 self.savePersistedSettings()
+                self.evaluatePanelVisibility()
             },
             onFocusRequest: { [weak self] in
                 guard let self else { return }
                 self.panel.makeKey()
+                self.engine.setRenderPaused(false, now: ProcessInfo.processInfo.systemUptime)
+                self.ensureHighRefreshLoop()
             }
         )
 
-        let host = LinkageHostingView(rootView: rootView)
-        host.onMouseExit = { [weak self] in
-            self?.engine.targetHoverX = 0
-            self?.engine.targetHoverY = 0
-        }
-        p.contentView = host
+        p.contentView = LinkageHostingView(rootView: rootView)
         p.orderFrontRegardless()
         self.panel = p
     }
@@ -115,7 +119,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let saved = readPersistedSettings(),
            let x = saved.windowX, let y = saved.windowY {
             let pt = NSPoint(x: x, y: y)
-            // Ensure saved point lies on a currently connected display
             let rect = NSRect(origin: pt, size: size)
             if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect) }) {
                 return pt
@@ -138,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let newOrigin = NSPoint(x: oldCenter.x - newSize.width / 2, y: oldCenter.y - newSize.height / 2)
         panel.setFrame(NSRect(origin: newOrigin, size: newSize), display: true, animate: true)
         savePersistedSettings()
+        evaluatePanelVisibility()
     }
 
     private func centerPanelOnMainScreen() {
@@ -147,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.setFrameOrigin(pt)
         sound.handle(.deskSettle)
         savePersistedSettings()
+        evaluatePanelVisibility()
     }
 
     private func handleContextMenuAction(_ action: String) {
@@ -155,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             engine.windowLayer = (engine.windowLayer == .desktop) ? .floating : .desktop
             panel.applyLayerMode(engine.windowLayer)
             savePersistedSettings()
+            evaluatePanelVisibility()
         case "openPrefs":
             showPopover()
         case "center":
@@ -164,7 +170,134 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Menu Bar Status Item & Popover
+    // MARK: - Wallpaper-Engine-Style Occlusion Detection (Pause Desktop Render When Covered!)
+    private func setupVisibilityObservers() {
+        let nc = NotificationCenter.default
+        let wnc = NSWorkspace.shared.notificationCenter
+
+        nc.addObserver(
+            self,
+            selector: #selector(handleVisibilityChange),
+            name: NSWindow.didChangeOcclusionStateNotification,
+            object: panel
+        )
+        wnc.addObserver(
+            self,
+            selector: #selector(handleVisibilityChange),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        wnc.addObserver(
+            self,
+            selector: #selector(handleVisibilityChange),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
+        )
+        wnc.addObserver(
+            self,
+            selector: #selector(handleScreensDidSleep),
+            name: NSWorkspace.screensDidSleepNotification,
+            object: nil
+        )
+        wnc.addObserver(
+            self,
+            selector: #selector(handleScreensDidWake),
+            name: NSWorkspace.screensDidWakeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func handleVisibilityChange() {
+        evaluatePanelVisibility()
+    }
+
+    @objc private func handleScreensDidSleep() {
+        isScreenAsleep = true
+        evaluatePanelVisibility()
+    }
+
+    @objc private func handleScreensDidWake() {
+        isScreenAsleep = false
+        evaluatePanelVisibility()
+    }
+
+    private func evaluatePanelVisibility() {
+        guard let panel else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+
+        let shouldPause: Bool
+        if isScreenAsleep || !panel.occlusionState.contains(.visible) {
+            shouldPause = true
+        } else if engine.windowLayer == .desktop {
+            // In Desktop mode: pause rendering whenever normal app windows cover the dial (just like Wallpaper Engine!)
+            shouldPause = isDesktopChassisOccluded(panel: panel)
+        } else {
+            shouldPause = false
+        }
+
+        engine.setRenderPaused(shouldPause, now: now)
+        if shouldPause && isHighRefreshRunning {
+            startCalmLoop()
+        } else if !shouldPause && engine.needsHighRefresh {
+            ensureHighRefreshLoop()
+        }
+    }
+
+    /// Lightweight 5-point occlusion check against normal opaque windows sitting above our desktop panel.
+    /// Does NOT require Screen Recording permission (reads only window bounds/layer/alpha).
+    private func isDesktopChassisOccluded(panel: NSPanel) -> Bool {
+        guard panel.windowNumber > 0 else { return false }
+        let options: CGWindowListOption = [.optionOnScreenAboveWindow, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, CGWindowID(panel.windowNumber)) as? [[String: Any]] else {
+            return false
+        }
+
+        // Convert visible square chassis frame from AppKit (bottom-left) to CG (top-left primary screen) coordinates
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 900.0
+        let f = panel.frame
+        let chassisSize = engine.sizePreset.chassisSize
+        let chassisAppKit = NSRect(
+            x: f.minX + (f.width - chassisSize) / 2.0,
+            y: f.minY + 36.0,
+            width: chassisSize,
+            height: chassisSize
+        )
+        let cgChassis = CGRect(
+            x: chassisAppKit.minX,
+            y: primaryHeight - chassisAppKit.maxY,
+            width: chassisAppKit.width,
+            height: chassisAppKit.height
+        )
+
+        let inset: CGFloat = 14.0
+        let samplePoints: [CGPoint] = [
+            CGPoint(x: cgChassis.midX, y: cgChassis.midY),
+            CGPoint(x: cgChassis.minX + inset, y: cgChassis.minY + inset),
+            CGPoint(x: cgChassis.maxX - inset, y: cgChassis.minY + inset),
+            CGPoint(x: cgChassis.minX + inset, y: cgChassis.maxY - inset),
+            CGPoint(x: cgChassis.maxX - inset, y: cgChassis.maxY - inset)
+        ]
+
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        var uncovered = samplePoints
+
+        for win in list {
+            guard let layer = win[kCGWindowLayer as String] as? Int, layer == 0 else { continue }
+            guard let alpha = win[kCGWindowAlpha as String] as? Double, alpha > 0.92 else { continue }
+            if let pid = win[kCGWindowOwnerPID as String] as? Int32, pid == myPID { continue }
+            guard let boundsDict = win[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict),
+                  rect.width > 40, rect.height > 40 else { continue }
+
+            uncovered.removeAll { rect.contains($0) }
+            if uncovered.isEmpty {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: - Menu Bar Status Item & Lazy Popover (Zero Idle Memory When Closed!)
     private func setupMenuBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let btn = statusItem.button {
@@ -172,54 +305,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             btn.target = self
             btn.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         }
-        updateStatusItemTitle()
 
         let pop = NSPopover()
         pop.behavior = .transient
         pop.contentSize = NSSize(width: 344, height: 550)
-        pop.contentViewController = NSHostingController(
-            rootView: PreferencesView(
-                engine: engine,
-                sound: sound,
-                onWindowLayerChanged: { [weak self] layer in
-                    self?.panel.applyLayerMode(layer)
-                },
-                onSizeChanged: { [weak self] in
-                    self?.resizePanelKeepingCenter()
-                },
-                onCenterWidget: { [weak self] in
-                    self?.centerPanelOnMainScreen()
-                },
-                onQuit: {
-                    NSApp.terminate(nil)
-                }
-            )
-        )
+        pop.delegate = self
         self.popover = pop
     }
 
     private func updateStatusItemTitle() {
-        guard let btn = statusItem?.button else { return }
-        switch engine.mode {
-        case .idle:
-            btn.title = "◉"
-        case .adjusting:
-            btn.title = engine.isStopwatch ? "◎ ∞" : "◎ \(engine.formattedMMSS(engine.remainingSeconds))"
-        case .running:
-            if engine.isStopwatch {
-                btn.title = "▲ \(engine.formattedStopwatch(engine.elapsedSeconds))"
-            } else {
-                btn.title = "● \(engine.formattedMMSS(engine.remainingSeconds))"
-            }
-        case .paused:
-            if engine.isStopwatch {
-                btn.title = "❚❚ ▲ \(engine.formattedStopwatch(engine.elapsedSeconds))"
-            } else {
-                btn.title = "❚❚ \(engine.formattedMMSS(engine.remainingSeconds))"
-            }
-        case .done:
-            btn.title = "◉ 00:00"
-        }
+        let next = engine.menuBarTitle
+        guard next != lastStatusTitle else { return }
+        lastStatusTitle = next
+        statusItem?.button?.title = next
     }
 
     @objc private func togglePopover() {
@@ -233,23 +331,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showPopover(relativeTo button: NSStatusBarButton? = nil) {
         guard let btn = button ?? statusItem.button else { return }
+        // Lazily construct PreferencesView ONLY while the Menu Bar popover is open!
+        if popover.contentViewController == nil {
+            popover.contentViewController = NSHostingController(
+                rootView: PreferencesView(
+                    engine: engine,
+                    sound: sound,
+                    onWindowLayerChanged: { [weak self] layer in
+                        self?.panel.applyLayerMode(layer)
+                        self?.evaluatePanelVisibility()
+                    },
+                    onSizeChanged: { [weak self] in
+                        self?.resizePanelKeepingCenter()
+                    },
+                    onCenterWidget: { [weak self] in
+                        self?.centerPanelOnMainScreen()
+                    },
+                    onQuit: {
+                        NSApp.terminate(nil)
+                    }
+                )
+            )
+        }
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: btn.bounds, of: btn, preferredEdge: .minY)
     }
 
-    // MARK: - 120Hz ProMotion High-Refresh Frame Loop
-    private func startPhysicsLoop() {
+    func popoverDidClose(_ notification: Notification) {
+        // Release PreferencesView hierarchy & subscriptions immediately on close!
+        popover.contentViewController = nil
+    }
+
+    // MARK: - Demand-Driven Dual-Mode Loop (120Hz Active Springs <-> 1Hz Ultra-Low-Power Calm)
+    private func ensureHighRefreshLoop() {
+        guard !isHighRefreshRunning, !engine.isRenderPaused else { return }
+        isHighRefreshRunning = true
+        frameTimer?.invalidate()
         lastFrameUptime = ProcessInfo.processInfo.systemUptime
+
         let t = Timer(timeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            let dt = now - self.lastFrameUptime
-            self.lastFrameUptime = now
-            self.engine.stepFrame(dt: dt, now: now)
+            self?.tickLoop()
         }
         t.tolerance = 0.0
         RunLoop.main.add(t, forMode: .common)
         frameTimer = t
+    }
+
+    private func startCalmLoop() {
+        if frameTimer != nil && !isHighRefreshRunning { return }
+        isHighRefreshRunning = false
+        frameTimer?.invalidate()
+        lastFrameUptime = ProcessInfo.processInfo.systemUptime
+
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.tickLoop()
+        }
+        // Allow macOS Energy Coalescing to batch our 1Hz timer with system ticks -> near-0% CPU!
+        t.tolerance = 0.15
+        RunLoop.main.add(t, forMode: .common)
+        frameTimer = t
+    }
+
+    private func tickLoop() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = now - lastFrameUptime
+        lastFrameUptime = now
+
+        // In calm 1Hz desktop mode, softly re-check occlusion so moving/minimizing windows wakes or pauses cleanly
+        if !isHighRefreshRunning && engine.windowLayer == .desktop {
+            evaluatePanelVisibility()
+        }
+
+        engine.stepFrame(dt: dt, now: now)
+        updateStatusItemTitle()
+
+        // Automatically drop from 120Hz -> 1Hz the instant all mechanical springs come to rest!
+        if isHighRefreshRunning && !engine.needsHighRefresh {
+            startCalmLoop()
+        }
     }
 
     // MARK: - Persistence

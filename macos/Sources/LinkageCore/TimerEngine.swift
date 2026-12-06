@@ -14,8 +14,12 @@ public final class TimerEngine: ObservableObject {
     @Published public var mode: TimerMode = .idle
     @Published public var isStopwatch: Bool = false
     @Published public var totalSeconds: Double = 30 * 60
-    @Published public var remainingSeconds: Double = 30 * 60
-    @Published public var elapsedSeconds: Double = 0
+    @Published public var remainingSeconds: Double = 30 * 60 {
+        didSet { liveRemainingSeconds = remainingSeconds }
+    }
+    @Published public var elapsedSeconds: Double = 0 {
+        didSet { liveElapsedSeconds = elapsedSeconds }
+    }
     @Published public var zenithFaceIdx: Int = 0
     @Published public var bezelPresets: [Int] = [30, 60, 5, 15] // 0 represents ∞ (Stopwatch!)
 
@@ -57,17 +61,19 @@ public final class TimerEngine: ObservableObject {
     @Published public var pressDepth: Double = 0
     @Published public var dragSwayZ: Double = 0
     @Published public var dragLift: Double = 0
-    @Published public var hoverTiltX: Double = 0
-    @Published public var hoverTiltY: Double = 0
 
     // Live wall clock cache
     @Published public var wallHour: Int = 12
     @Published public var wallMinute: Int = 0
     @Published public var wallSecond: Int = 0
 
+    // Render pause state (Wallpaper-style occlusion pause: 0 desktop rendering when hidden; menu bar stays live!)
+    public private(set) var isRenderPaused: Bool = false
+
     // Effect callback (wired to native SoundEngine + NSHapticFeedbackManager)
     public var onEffect: ((EngineEffect) -> Void)?
     public var onSettingsChanged: (() -> Void)?
+    public var onWakeHighRefresh: (() -> Void)?
 
     // MARK: - Internal Physics & Input Tracking
     public var targetShellRollZ: Double = 0
@@ -78,8 +84,9 @@ public final class TimerEngine: ObservableObject {
     public var targetPressDepth: Double = 0
     public var targetDragSwayZ: Double = 0
     public var targetDragLift: Double = 0
-    public var targetHoverX: Double = 0
-    public var targetHoverY: Double = 0
+
+    private var liveRemainingSeconds: Double = 30 * 60
+    private var liveElapsedSeconds: Double = 0
 
     private var fluidMinutes: Double = 30
     private var lastWheelTime: Double = 0
@@ -168,14 +175,75 @@ public final class TimerEngine: ObservableObject {
         String(format: "%02d:%02d", wallHour, wallMinute)
     }
 
+    /// Always-accurate Menu Bar string (reads live internal counters even while desktop rendering is paused!)
+    public var menuBarTitle: String {
+        switch mode {
+        case .idle:
+            return "◉"
+        case .adjusting:
+            return isStopwatch ? "◎ ∞" : "◎ \(formattedMMSS(liveRemainingSeconds))"
+        case .running:
+            return isStopwatch
+                ? "▲ \(formattedStopwatch(liveElapsedSeconds))"
+                : "● \(formattedMMSS(liveRemainingSeconds))"
+        case .paused:
+            return isStopwatch
+                ? "❚❚ ▲ \(formattedStopwatch(liveElapsedSeconds))"
+                : "❚❚ \(formattedMMSS(liveRemainingSeconds))"
+        case .done:
+            return "◉ 00:00"
+        }
+    }
+
+    /// True only while physical springs, sweeps, or micro-flashes are actively moving (drives 120Hz -> 1Hz auto-throttle).
+    public var needsHighRefresh: Bool {
+        if isRenderPaused { return false }
+        if isLockArcSweeping || engageSweepStartAt > 0 { return true }
+        if strainDecayDeadline > 0 || lockFlashClearAt > 0 || digitBumpClearAt > 0 { return true }
+        if abs(targetShellRollZ - shellRollZ) > 0.08 || abs(shellVelZ) > 0.4 { return true }
+        if abs(bounceY) > 0.05 || abs(bounceVelY) > 0.2 { return true }
+        if abs(dragSwayZ - targetDragSwayZ) > 0.02 || abs(dragSwayZ) > 0.02 { return true }
+        if abs(dragLift - targetDragLift) > 0.005 || abs(dragLift) > 0.005 { return true }
+        if abs(strainZ - targetStrainZ) > 0.02 || abs(strainZ) > 0.02 { return true }
+        if abs(pressDepth - targetPressDepth) > 0.005 || abs(pressDepth) > 0.005 { return true }
+        if abs(ratchetVisualAngle - targetRatchetVisualAngle) > 0.02 || abs(ratchetVisualAngle) > 0.02 { return true }
+        return false
+    }
+
+    public func wakeHighRefresh() {
+        guard !isRenderPaused else { return }
+        onWakeHighRefresh?()
+    }
+
+    /// Wallpaper-Engine-style occlusion pause: freezes all SwiftUI dial publications when hidden,
+    /// while keeping timer math, completion alarms, and `menuBarTitle` 100% live.
+    public func setRenderPaused(_ paused: Bool, now: Double, nowDate: Date = Date()) {
+        guard isRenderPaused != paused else { return }
+        isRenderPaused = paused
+        if !paused {
+            // Immediately flush live state to visible dial on wake!
+            if abs(remainingSeconds - liveRemainingSeconds) > 0.001 {
+                remainingSeconds = liveRemainingSeconds
+            }
+            if abs(elapsedSeconds - liveElapsedSeconds) > 0.001 {
+                elapsedSeconds = liveElapsedSeconds
+            }
+            lastWallClockRefresh = now
+            refreshWallClock(nowDate: nowDate)
+            if needsHighRefresh {
+                onWakeHighRefresh?()
+            }
+        }
+    }
+
     // MARK: - Persistence
     public func exportSettings(windowOrigin: (Double, Double)? = nil) -> PersistedSettings {
         var s = PersistedSettings()
         s.mode = (mode == .adjusting) ? .running : mode
         s.isStopwatch = isStopwatch
         s.totalSeconds = totalSeconds
-        s.remainingSeconds = remainingSeconds
-        s.elapsedSeconds = elapsedSeconds
+        s.remainingSeconds = liveRemainingSeconds
+        s.elapsedSeconds = liveElapsedSeconds
         s.zenithFaceIdx = zenithFaceIdx
         s.savedAtEpoch = Date().timeIntervalSince1970
         s.bezelPresets = bezelPresets
@@ -1005,42 +1073,48 @@ public final class TimerEngine: ObservableObject {
         emit(.toothTick(dir: 1, subtle: false, scaleIdx: 4))
     }
 
-    // MARK: - Frame Step (60Hz Physics + Countdown + Debounced Lock Arc)
+    // MARK: - Frame Step (Demand-Driven 120Hz Physics / 1Hz Calm / Occlusion-Paused Math)
     public func stepFrame(dt rawDt: Double, now: Double, nowDate: Date = Date()) {
+        let clockDt = max(0.0, min(60.0, rawDt))
         let dt = min(0.05, max(0.001, rawDt))
 
-        // 1. Wall clock update (1Hz)
-        if now - lastWallClockRefresh >= 0.5 {
-            lastWallClockRefresh = now
-            refreshWallClock(nowDate: nowDate)
-        }
-
-        // 2. Countdown OR Stopwatch progression
+        // 1. Countdown OR Stopwatch progression (ALWAYS runs accurately, even when desktop render is paused!)
         if mode == .running {
             if isStopwatch {
-                elapsedSeconds += dt
+                liveElapsedSeconds += clockDt
+                if !isRenderPaused && Int(floor(liveElapsedSeconds + 1e-6)) != Int(floor(elapsedSeconds + 1e-6)) {
+                    elapsedSeconds = liveElapsedSeconds
+                }
             } else {
-                remainingSeconds = max(0, remainingSeconds - dt)
-                if remainingSeconds <= 0 {
-                    remainingSeconds = 0
+                liveRemainingSeconds = max(0, liveRemainingSeconds - clockDt)
+                if liveRemainingSeconds <= 0 {
+                    liveRemainingSeconds = 0
+                    if !isRenderPaused || remainingSeconds != 0 {
+                        remainingSeconds = 0
+                    }
                     mode = .done
                     clearScrollStrain()
                     emit(.alarmComplete)
                     emit(.hapticAlignment)
-                    bounceVelY = -4.2
+                    if !isRenderPaused {
+                        bounceVelY = -4.2
+                        onWakeHighRefresh?()
+                    }
                     onSettingsChanged?()
+                } else if !isRenderPaused && Int(ceil(liveRemainingSeconds)) != Int(ceil(remainingSeconds)) {
+                    remainingSeconds = liveRemainingSeconds
                 }
             }
         }
 
-        // 3. Auto-engage 0.5s stillness wait -> 0.72s sweep
+        // 2. Auto-engage 0.5s stillness wait -> 0.72s sweep (commits even if occluded!)
         if mode == .adjusting && engageDeadlineAt > 0 {
             if now >= engageDeadlineAt {
                 if isStopwatch {
                     elapsedSeconds = 0
                     fluidMinutes = Double(Self.maxMinutes + 1)
                 } else {
-                    let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(remainingSeconds / 60.0))))
+                    let finalMin = max(Self.minMinutes, min(Self.maxMinutes, Int(round(liveRemainingSeconds / 60.0))))
                     totalSeconds = Double(finalMin * 60)
                     remainingSeconds = totalSeconds
                     fluidMinutes = Double(finalMin)
@@ -1055,76 +1129,104 @@ public final class TimerEngine: ObservableObject {
                     undoLabel = isStopwatch ? "∞ COUNT UP" : "\(String(format: "%02d", Int(round(totalSeconds / 60.0)))):00"
                 }
                 onSettingsChanged?()
-            } else if now >= engageSweepStartAt {
-                isLockArcSweeping = true
-                lockArcProgress = min(1.0, (now - engageSweepStartAt) / Self.engageSweepSec)
-            } else {
-                isLockArcSweeping = false
-                lockArcProgress = 0
+            } else if !isRenderPaused {
+                if now >= engageSweepStartAt {
+                    if !isLockArcSweeping { isLockArcSweeping = true }
+                    let nextProg = min(1.0, (now - engageSweepStartAt) / Self.engageSweepSec)
+                    if abs(lockArcProgress - nextProg) > 0.002 { lockArcProgress = nextProg }
+                } else {
+                    if isLockArcSweeping { isLockArcSweeping = false }
+                    if lockArcProgress != 0 { lockArcProgress = 0 }
+                }
             }
         }
 
-        // 4. Time-based automatic cleanup of transient strain/hints/flashes
-        if strainDecayDeadline > 0 && now >= strainDecayDeadline {
-            strainDecayDeadline = 0
-            targetStrainZ = 0
-            targetRatchetVisualAngle = 0
-            isTensionVisible = false
-            tensionRatio = 0
-            tpDetentEscapeAccum *= 0.25
-            tpLockPushAccum = 0
-        }
-        if lockHintHideAt > 0 && now >= lockHintHideAt {
-            lockHintHideAt = 0
-            lockHintMessage = nil
-        }
+        // 3. Time-based automatic cleanup of transient state
         if undoHideAt > 0 && now >= undoHideAt {
             undoHideAt = 0
             undoSnapshot = nil
             undoLabel = nil
         }
+
+        // Wallpaper-style occlusion pause: STOP all wall-clock UI publishing & physics springs when hidden!
+        if isRenderPaused {
+            return
+        }
+
+        // 4. Wall clock update (only mutates @Published when displayed time actually changes!)
+        if now - lastWallClockRefresh >= 0.5 {
+            lastWallClockRefresh = now
+            refreshWallClock(nowDate: nowDate)
+        }
+
+        if strainDecayDeadline > 0 && now >= strainDecayDeadline {
+            strainDecayDeadline = 0
+            targetStrainZ = 0
+            targetRatchetVisualAngle = 0
+            if isTensionVisible { isTensionVisible = false }
+            if tensionRatio != 0 { tensionRatio = 0 }
+            tpDetentEscapeAccum *= 0.25
+            tpLockPushAccum = 0
+        }
+        if lockHintHideAt > 0 && now >= lockHintHideAt {
+            lockHintHideAt = 0
+            if lockHintMessage != nil { lockHintMessage = nil }
+        }
         if lockFlashClearAt > 0 && now >= lockFlashClearAt {
             lockFlashClearAt = 0
-            lockFlashedFaceIdx = nil
+            if lockFlashedFaceIdx != nil { lockFlashedFaceIdx = nil }
         }
         if digitBumpClearAt > 0 && now >= digitBumpClearAt {
             digitBumpClearAt = 0
-            digitBumpState = 0
+            if digitBumpState != 0 { digitBumpState = 0 }
         }
 
-        // 5. Smooth Mechanical Springs (120Hz frame-rate-independent exponential smoothing!)
-        let lerp: (Double, Double, Double) -> Double = { a, b, f in
-            let k = 1.0 - pow(max(0.001, 1.0 - f), dt * 60.0)
-            return a + (b - a) * min(1.0, k)
+        // 5. Smooth Mechanical Springs — ONLY mutate @Published when value actually moves (ZERO idle redraws!)
+        let smoothTowards: (inout Double, Double, Double, Double) -> Void = { current, target, factor, snapEps in
+            let diff = target - current
+            if abs(diff) <= snapEps {
+                if current != target { current = target }
+                return
+            }
+            let k = 1.0 - pow(max(0.001, 1.0 - factor), dt * 60.0)
+            let next = current + diff * min(1.0, k)
+            current = abs(target - next) <= snapEps ? target : next
         }
-        hoverTiltX = 0
-        hoverTiltY = 0
-        dragSwayZ = lerp(dragSwayZ, targetDragSwayZ, 0.28)
-        dragLift = lerp(dragLift, targetDragLift, 0.28)
-        strainZ = lerp(strainZ, targetStrainZ, 0.36)
-        pressDepth = lerp(pressDepth, targetPressDepth, 0.46)
-        ratchetVisualAngle = lerp(ratchetVisualAngle, targetRatchetVisualAngle, 0.38)
+
+        smoothTowards(&dragSwayZ, targetDragSwayZ, 0.28, 0.015)
+        smoothTowards(&dragLift, targetDragLift, 0.28, 0.004)
+        smoothTowards(&strainZ, targetStrainZ, 0.36, 0.015)
+        smoothTowards(&pressDepth, targetPressDepth, 0.46, 0.004)
+        smoothTowards(&ratchetVisualAngle, targetRatchetVisualAngle, 0.38, 0.015)
 
         // Motion Variant A (Tight All) vs Variant B (Steady Text, Weighted Outer)
-        let stiffness: Double = (motionVariant == .tightAll) ? 920.0 : 360.0
-        let damping: Double   = (motionVariant == .tightAll) ? 58.0  : 22.0
-        let rForce = (targetShellRollZ - shellRollZ) * stiffness
-        shellVelZ = (shellVelZ + rForce * dt) * exp(-damping * dt)
-        shellRollZ += shellVelZ * dt
-        if abs(targetShellRollZ - shellRollZ) < 0.08 && abs(shellVelZ) < 0.4 {
-            shellRollZ = targetShellRollZ
-            shellVelZ = 0
+        if abs(targetShellRollZ - shellRollZ) > 0.001 || abs(shellVelZ) > 0.001 {
+            let stiffness: Double = (motionVariant == .tightAll) ? 920.0 : 360.0
+            let damping: Double   = (motionVariant == .tightAll) ? 58.0  : 22.0
+            let rForce = (targetShellRollZ - shellRollZ) * stiffness
+            shellVelZ = (shellVelZ + rForce * dt) * exp(-damping * dt)
+            let nextRoll = shellRollZ + shellVelZ * dt
+            if abs(targetShellRollZ - nextRoll) < 0.08 && abs(shellVelZ) < 0.4 {
+                if shellRollZ != targetShellRollZ { shellRollZ = targetShellRollZ }
+                shellVelZ = 0
+            } else {
+                shellRollZ = nextRoll
+            }
+            let nextCounter = -shellRollZ
+            if screenCounterZ != nextCounter { screenCounterZ = nextCounter }
         }
-        // Center text & dial always rock-steady upright (0° wobble!)
-        screenCounterZ = -shellRollZ
 
         // Crisp vertical micro-rebound
-        let bForce = (0 - bounceY) * 460.0
-        bounceVelY = (bounceVelY + bForce * dt) * exp(-36.0 * dt)
-        bounceY += bounceVelY * dt
-        if abs(bounceY) < 0.05 && abs(bounceVelY) < 0.2 {
-            bounceY = 0
-            bounceVelY = 0
+        if abs(bounceY) > 0.001 || abs(bounceVelY) > 0.001 {
+            let bForce = (0 - bounceY) * 460.0
+            bounceVelY = (bounceVelY + bForce * dt) * exp(-36.0 * dt)
+            let nextBounce = bounceY + bounceVelY * dt
+            if abs(nextBounce) < 0.05 && abs(bounceVelY) < 0.2 {
+                if bounceY != 0 { bounceY = 0 }
+                bounceVelY = 0
+            } else {
+                bounceY = nextBounce
+            }
         }
     }
 
@@ -1138,14 +1240,16 @@ public final class TimerEngine: ObservableObject {
         tpScrollAudioAccum = 0
         mouseDetentResist = nil
         mouseLockResist = nil
-        isTensionVisible = false
-        tensionRatio = 0
+        if isTensionVisible { isTensionVisible = false }
+        if tensionRatio != 0 { tensionRatio = 0 }
     }
 
     private func showTension(_ ratio: Double, now: Double, decayAfter: Double) {
-        isTensionVisible = true
-        tensionRatio = max(0, min(1, ratio))
+        if !isTensionVisible { isTensionVisible = true }
+        let clamped = max(0, min(1, ratio))
+        if abs(tensionRatio - clamped) > 0.005 { tensionRatio = clamped }
         strainDecayDeadline = now + decayAfter
+        wakeHighRefresh()
     }
 
     private func showLockHint(_ msg: String, now: Double) {
@@ -1156,16 +1260,24 @@ public final class TimerEngine: ObservableObject {
     private func triggerDigitBump(isDetent: Bool, now: Double) {
         digitBumpState = isDetent ? 2 : 1
         digitBumpClearAt = now + 0.14
+        wakeHighRefresh()
     }
 
     private func refreshWallClock(nowDate: Date) {
         let comps = Calendar.current.dateComponents([.hour, .minute, .second], from: nowDate)
-        wallHour = comps.hour ?? 0
-        wallMinute = comps.minute ?? 0
-        wallSecond = comps.second ?? 0
+        let h = comps.hour ?? 0
+        let m = comps.minute ?? 0
+        let s = comps.second ?? 0
+        if wallHour != h { wallHour = h }
+        if wallMinute != m { wallMinute = m }
+        // Only publish wallSecond when the clock face is actually showing the live second tick/colon!
+        if mode == .idle && idleDisplay == .clock && wallSecond != s {
+            wallSecond = s
+        }
     }
 
     private func emit(_ effect: EngineEffect) {
         onEffect?(effect)
+        wakeHighRefresh()
     }
 }

@@ -13,6 +13,7 @@ final class SoundEngine {
 
     private static let minTickIntervalSec: Double = 0.048   // ~20.8 Hz max crisp tick rate (anti-clipping!)
     private static let minStrainIntervalSec: Double = 0.090
+    private static let idleSleepDelaySec: Double = 3.0      // Pause AVAudioEngine after 3s of silence!
 
     private let engine = AVAudioEngine()
     private struct Voice {
@@ -24,7 +25,9 @@ final class SoundEngine {
     private var voices: [Voice] = []
     private var nextVoiceIndex: Int = 0
     private var buffers: [String: AVAudioPCMBuffer] = [:]
-    private var isStarted: Bool = false
+    private var sfxDirectory: URL?
+    private var isGraphConfigured: Bool = false
+    private var sleepWorkItem: DispatchWorkItem?
 
     private var lastTickAt: Double = 0
     private var lastStrainAt: Double = 0
@@ -38,17 +41,18 @@ final class SoundEngine {
     var hapticsEnabled: Bool = true
 
     init() {
-        setupAudioGraph()
-        loadAllSamples()
+        sfxDirectory = resolveSFXDirectory()
     }
 
-    private func setupAudioGraph() {
-        // 6-voice round-robin polyphonic pool with per-voice Varispeed + Lowpass EQ
+    private func setupAudioGraphIfNeeded() {
+        guard !isGraphConfigured else { return }
+        isGraphConfigured = true
+
+        // Slim 4-voice round-robin polyphonic pool (12 AudioUnits instead of 18, plenty for max scroll + detent + alarm)
         let mainMixer = engine.mainMixerNode
         mainMixer.outputVolume = 0.85
 
-        // Soft global peak-friendly warmth on master
-        for _ in 0..<6 {
+        for _ in 0..<4 {
             let player = AVAudioPlayerNode()
             let varispeed = AVAudioUnitVarispeed()
             let eq = AVAudioUnitEQ(numberOfBands: 1)
@@ -68,13 +72,6 @@ final class SoundEngine {
             engine.connect(eq, to: mainMixer, format: fmt)
 
             voices.append(Voice(player: player, varispeed: varispeed, eq: eq))
-        }
-
-        do {
-            try engine.start()
-            isStarted = true
-        } catch {
-            NSLog("Linkage SoundEngine failed to start: \(error)")
         }
     }
 
@@ -97,34 +94,50 @@ final class SoundEngine {
         return nil
     }
 
-    private func loadAllSamples() {
-        guard let dir = resolveSFXDirectory(),
-              let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-        else {
-            NSLog("Linkage SoundEngine: sfx directory not found")
-            return
+    /// Lazily decodes each WAV only when first played (0 KB audio RAM at launch!).
+    private func loadBufferIfNeeded(_ name: String) -> AVAudioPCMBuffer? {
+        if let cached = buffers[name] { return cached }
+        guard let dir = sfxDirectory else { return nil }
+        let fileURL = dir.appendingPathComponent("\(name).wav")
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let targetFormat = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1) else {
+            return nil
         }
-
-        let targetFormat = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
-        for fileURL in files where fileURL.pathExtension.lowercased() == "wav" {
-            let name = fileURL.deletingPathExtension().lastPathComponent
-            do {
-                let audioFile = try AVAudioFile(forReading: fileURL)
-                let frameCount = AVAudioFrameCount(audioFile.length)
-                guard let buf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: frameCount) else { continue }
-                try audioFile.read(into: buf)
-                buffers[name] = buf
-            } catch {
-                NSLog("Linkage SoundEngine: failed reading \(name): \(error)")
-            }
+        do {
+            let audioFile = try AVAudioFile(forReading: fileURL)
+            let frameCount = AVAudioFrameCount(audioFile.length)
+            guard let buf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: frameCount) else { return nil }
+            try audioFile.read(into: buf)
+            buffers[name] = buf
+            return buf
+        } catch {
+            NSLog("Linkage SoundEngine: failed reading \(name): \(error)")
+            return nil
         }
     }
 
+    private func scheduleIdlePause() {
+        sleepWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.engine.isRunning else { return }
+            self.engine.pause()
+        }
+        sleepWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.idleSleepDelaySec, execute: item)
+    }
+
     private func playSample(_ name: String, gain: Float = 1.0, rate: Float = 1.0, lowpassHz: Float = 0) {
-        guard !muted, let buf = buffers[name], !voices.isEmpty else { return }
-        if !isStarted || !engine.isRunning {
-            try? engine.start()
-            isStarted = engine.isRunning
+        guard !muted else { return }
+        setupAudioGraphIfNeeded()
+        guard let buf = loadBufferIfNeeded(name), !voices.isEmpty else { return }
+
+        if !engine.isRunning {
+            do {
+                try engine.start()
+            } catch {
+                NSLog("Linkage SoundEngine failed to start: \(error)")
+                return
+            }
         }
 
         let voice = voices[nextVoiceIndex]
@@ -143,6 +156,7 @@ final class SoundEngine {
 
         voice.player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
         voice.player.play()
+        scheduleIdlePause()
     }
 
     func handle(_ effect: EngineEffect) {

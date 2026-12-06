@@ -206,6 +206,39 @@ struct LinkageCoreSelfTest {
             expect(hasToothTick(), "boundary-clamped scroll still plays toothTick")
         }
 
+        // 10. Wallpaper-style occlusion render pause & demand-driven 120Hz -> 1Hz auto-throttle
+        do {
+            let engine = TimerEngine()
+            var objectChangeCount = 0
+            let cancellable = engine.objectWillChange.sink { _ in objectChangeCount += 1 }
+            _ = cancellable
+
+            engine.engageGearMinutes(5, now: 1.0) // 300s running
+            expect(engine.needsHighRefresh, "needsHighRefresh true during bezel rotation spring")
+
+            // Settle springs over 1.2s at 60Hz
+            for i in 1...72 {
+                engine.stepFrame(dt: 1.0 / 60.0, now: 1.0 + Double(i) / 60.0)
+            }
+            expect(!engine.needsHighRefresh, "needsHighRefresh drops to false once springs rest")
+
+            // Pause desktop rendering (occluded behind working apps)
+            engine.setRenderPaused(true, now: 3.0)
+            objectChangeCount = 0
+
+            // Step 5 full 1Hz ticks while occluded -> ZERO @Published mutations, live menu bar!
+            for s in 1...5 {
+                engine.stepFrame(dt: 1.0, now: 3.0 + Double(s))
+            }
+            expect(objectChangeCount == 0, "0 SwiftUI objectWillChange emissions while desktop render paused (got \(objectChangeCount))")
+            expect(engine.menuBarTitle == "● 04:54", "menu bar title stays live while occluded (got \(engine.menuBarTitle))")
+
+            // Uncover desktop -> immediately flushes exact live time to dial!
+            engine.setRenderPaused(false, now: 9.0)
+            expect(objectChangeCount > 0, "uncovering flushes live state to dial")
+            expect(engine.formattedMMSS(engine.remainingSeconds) == "04:54", "dial immediately shows exact time on wake (got \(engine.formattedMMSS(engine.remainingSeconds)))")
+        }
+
         print("LinkageCoreTests: \(passed) passed, \(failed) failed")
         if failed > 0 { exit(1) }
     }
