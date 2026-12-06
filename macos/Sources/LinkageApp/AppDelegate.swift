@@ -350,18 +350,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.closeMenuPanel()
         }
 
-        // Exact macOS Menu Bar dropdown material (.menu + .behindWindow + .active) — matches AirStats / Control Center!
+        // Pure native macOS frosted glass (.popover + .behindWindow + .active + maskImage).
+        // NOTE: Never set layer.masksToBounds on NSVisualEffectView — it breaks behind-window blur on macOS!
         let vfx = NSVisualEffectView(frame: NSRect(origin: .zero, size: rect.size))
         vfx.autoresizingMask = [.width, .height]
-        vfx.material = .menu
+        vfx.material = .popover
         vfx.blendingMode = .behindWindow
         vfx.state = .active
-        vfx.appearance = NSApp.effectiveAppearance
-        vfx.wantsLayer = true
-        vfx.layer?.cornerRadius = 12
-        vfx.layer?.masksToBounds = true
-        vfx.layer?.borderWidth = 0.5
-        vfx.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        vfx.maskImage = Self.roundedMaskImage(cornerRadius: 12)
 
         let prefs = PreferencesView(
             engine: engine,
@@ -386,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         vfx.addSubview(hosting)
 
         drop.contentView = vfx
+        drop.invalidateShadow()
         // Non-activating key presentation: never steals active app focus or switches the top-left macOS menu bar!
         drop.orderFrontRegardless()
         drop.makeKey()
@@ -402,6 +399,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
+    }
+
+    private static func roundedMaskImage(cornerRadius: CGFloat) -> NSImage {
+        let edge = cornerRadius * 2 + 1
+        let size = NSSize(width: edge, height: edge)
+        let img = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+            return true
+        }
+        img.capInsets = NSEdgeInsets(top: cornerRadius, left: cornerRadius, bottom: cornerRadius, right: cornerRadius)
+        img.resizingMode = .stretch
+        return img
     }
 
     private func closeMenuPanel() {

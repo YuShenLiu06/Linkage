@@ -266,6 +266,7 @@ struct PreferencesView: View {
             }
             .padding(14)
         }
+        .scrollContentBackground(.hidden)
         .frame(width: 344, height: 550)
         .onAppear { syncPresetStrings() }
     }
