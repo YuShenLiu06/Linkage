@@ -102,9 +102,12 @@ public final class TimerEngine: ObservableObject {
     private var mouseLockResist: (dir: Int, time: Double)? = nil
 
     private var tpDwellUntil: Double = 0
+    private var tpDwellDuration: Double = 0
+    private var tpDwellBaseRatio: Double = 0
     private var tpDetentEscapeAccum: Double = 0
     private var tpLockPushAccum: Double = 0
     private var tpScrollAudioAccum: Double = 0
+    private var tpBypassDetentSlot: Int? = nil
     private var strainDecayDeadline: Double = 0
 
     private var engageSweepStartAt: Double = 0
@@ -367,8 +370,11 @@ public final class TimerEngine: ObservableObject {
         return wheelInverted ? -rawDeltaY : rawDeltaY
     }
 
-    public func handleScroll(rawDeltaY: Double, isPreciseTrackpad: Bool, shiftHeld: Bool, now: Double) {
+    public func handleScroll(rawDeltaY: Double, isPreciseTrackpad: Bool, shiftHeld: Bool, isMomentum: Bool = false, now: Double) {
         guard abs(rawDeltaY) > 0.05 else { return }
+        if isPreciseTrackpad && isMomentum && abs(rawDeltaY) < 0.6 {
+            return
+        }
         lockHintMessage = nil
 
         let dt = now - lastWheelTime
@@ -377,7 +383,7 @@ public final class TimerEngine: ObservableObject {
 
         let signed = signedWheelDelta(rawDeltaY: rawDeltaY)
         if isPreciseTrackpad {
-            handleTrackpadFluid(signed: signed, now: now)
+            handleTrackpadFluid(signed: signed, isMomentum: isMomentum, now: now)
         } else {
             handleMouseWheelNotch(signed: signed, shiftHeld: shiftHeld, now: now)
         }
@@ -485,7 +491,7 @@ public final class TimerEngine: ObservableObject {
         commitMinuteValue(cur + dir, dir: dir, subtleSound: false, now: now)
     }
 
-    private func handleTrackpadFluid(signed rawSigned: Double, now: Double) {
+    private func handleTrackpadFluid(signed rawSigned: Double, isMomentum: Bool, now: Double) {
         let signed = max(-55.0, min(55.0, rawSigned))
         let dir = signed > 0 ? 1 : -1
 
@@ -496,6 +502,11 @@ public final class TimerEngine: ObservableObject {
         if abs(signed) >= 2.4 {
             lastWheelDir = dir
             lastWheelDirTime = now
+        }
+
+        // Inertia after lifting fingers never wakes non-adjusting modes or pushes the running lock bar
+        if mode != .adjusting && isMomentum {
+            return
         }
 
         // Running (Locked) elastic deflection under fingers — scroll sound ALWAYS follows finger scrolling!
@@ -514,6 +525,8 @@ public final class TimerEngine: ObservableObject {
             }
             clearScrollStrain()
             enterAdjustingMode(snapshotIfActive: true)
+            // Bypass detent resistance on the starting minute so unlocking only runs the tension bar once.
+            tpBypassDetentSlot = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
             emitWheelScrollTick(dir: dir, subtle: true, now: now)
             emit(.hapticLevelChange)
             scheduleAutoEngage(now: now)
@@ -522,14 +535,36 @@ public final class TimerEngine: ObservableObject {
 
         enterAdjustingMode(snapshotIfActive: true)
         let curInt = isStopwatch ? (Self.maxMinutes + 1) : max(1, Int(round(remainingSeconds / 60.0)))
-        let onDetent = isStopwatch || detentMinutes.contains(curInt)
+        let onDetent = (isStopwatch || detentMinutes.contains(curInt)) && (tpBypassDetentSlot != curInt)
 
-        // Velocity-adaptive detent dwell (base 0.2s, longer on fast flicks!) — still emits wheel tick on scroll!
+        // Momentum glides freely between detents and stops cleanly on a detent without running the tension bar.
+        if onDetent && isMomentum {
+            return
+        }
+
+        // Pushing into an impassable boundary (above ∞ or below 1m) never loops the escape progress bar.
+        let atBlockedBoundary = (curInt >= Self.maxMinutes + 1 && dir > 0) || (curInt <= Self.minMinutes && dir < 0)
+        if onDetent && atBlockedBoundary {
+            if isTensionVisible { isTensionVisible = false }
+            if tensionRatio != 0 { tensionRatio = 0 }
+            tpDetentEscapeAccum = 0
+            tpDwellBaseRatio = 0
+            targetStrainZ = Double(dir) * 3.2
+            strainDecayDeadline = now + 0.12
+            accumulateTrackpadScrollTick(signed: signed, dir: dir, now: now)
+            scheduleAutoEngage(now: now)
+            return
+        }
+
+        // Velocity-adaptive detent dwell (0% -> 40%), continuing seamlessly into escape (40% -> 100%).
         if onDetent && now < tpDwellUntil {
-            let remRatio = max(0.18, min(0.85, 1.0 - (tpDwellUntil - now) / Self.maxDetentDwellSec))
-            targetStrainZ = Double(dir) * 3.4
-            targetRatchetVisualAngle = Double(dir) * 4.0
-            showTension(remRatio, now: now, decayAfter: 0.20)
+            let dwellSpan = max(0.01, tpDwellDuration > 0 ? tpDwellDuration : Self.baseDetentDwellSec)
+            let dwellFrac = max(0.0, min(1.0, 1.0 - (tpDwellUntil - now) / dwellSpan))
+            let ratio = max(tpDwellBaseRatio, dwellFrac * 0.40)
+            tpDwellBaseRatio = ratio
+            targetStrainZ = Double(dir) * (1.2 + ratio * 3.8)
+            targetRatchetVisualAngle = Double(dir) * (1.5 + ratio * 3.5)
+            showTension(ratio, now: now, decayAfter: 0.22)
             accumulateTrackpadScrollTick(signed: signed, dir: dir, now: now)
             scheduleAutoEngage(now: now)
             return
@@ -538,11 +573,12 @@ public final class TimerEngine: ObservableObject {
         if onDetent {
             let escapeThreshold = 56.0
             tpDetentEscapeAccum += signed
-            let ratio = min(1.0, abs(tpDetentEscapeAccum) / escapeThreshold)
+            let escFrac = min(1.0, abs(tpDetentEscapeAccum) / escapeThreshold)
+            let ratio = tpDwellBaseRatio + (1.0 - tpDwellBaseRatio) * escFrac
             let sign = tpDetentEscapeAccum >= 0 ? 1.0 : -1.0
             targetStrainZ = sign * ratio * 5.0
             targetRatchetVisualAngle = sign * ratio * 4.8
-            showTension(ratio, now: now, decayAfter: 0.21)
+            showTension(ratio, now: now, decayAfter: 0.22)
 
             if abs(tpDetentEscapeAccum) >= escapeThreshold {
                 let escDir = tpDetentEscapeAccum >= 0 ? 1 : -1
@@ -587,6 +623,8 @@ public final class TimerEngine: ObservableObject {
     // MARK: - Minute Commit & Auto-Engage (with 0.5s Stillness Wait!)
     private func enterAdjustingMode(snapshotIfActive: Bool) {
         guard mode != .adjusting else { return }
+        lastDialClickTime = 0
+        preDialClickSnapshot = nil
         if snapshotIfActive && (mode == .running || mode == .paused) {
             undoSnapshot = UndoSnapshot(
                 mode: mode,
@@ -663,9 +701,12 @@ public final class TimerEngine: ObservableObject {
             elapsedSeconds = 0
             fluidMinutes = Double(Self.maxMinutes + 1)
             let dwell = computeAdaptiveDwellSec()
+            tpDwellDuration = dwell
             tpDwellUntil = now + dwell
+            tpDwellBaseRatio = 0
             mouseDwellUntil = now + dwell
             tpDetentEscapeAccum = 0
+            tpBypassDetentSlot = nil
             scrollStreak = 0
             lastStepCommitTime = now
             if let infIdx = bezelPresets.firstIndex(of: 0) {
@@ -682,15 +723,21 @@ public final class TimerEngine: ObservableObject {
         remainingSeconds = Double(clamped * 60)
         totalSeconds = remainingSeconds
         fluidMinutes = Double(clamped)
+        if tpBypassDetentSlot != clamped {
+            tpBypassDetentSlot = nil
+        }
 
         let isDetent = detentMinutes.contains(clamped)
         let bezelIdx = bezelPresets.firstIndex(of: clamped)
 
         if isDetent {
             let dwell = computeAdaptiveDwellSec()
+            tpDwellDuration = dwell
             tpDwellUntil = now + dwell
+            tpDwellBaseRatio = 0
             mouseDwellUntil = now + dwell
             tpDetentEscapeAccum = 0
+            tpBypassDetentSlot = nil
             scrollStreak = 0
             lastStepCommitTime = now
             if let idx = bezelIdx {
@@ -763,6 +810,8 @@ public final class TimerEngine: ObservableObject {
         cancelAutoEngage()
         clearScrollStrain()
         lockHintMessage = nil
+        lastDialClickTime = 0
+        preDialClickSnapshot = nil
 
         let faceIdx = explicitFaceIdx ?? bezelPresets.firstIndex(of: targetMin)
 
@@ -1023,6 +1072,8 @@ public final class TimerEngine: ObservableObject {
         cancelAutoEngage()
         clearScrollStrain()
         lockHintMessage = nil
+        lastDialClickTime = 0
+        preDialClickSnapshot = nil
         undoSnapshot = nil
         undoLabel = nil
 
@@ -1042,6 +1093,8 @@ public final class TimerEngine: ObservableObject {
         cancelAutoEngage()
         clearScrollStrain()
         lockHintMessage = nil
+        lastDialClickTime = 0
+        preDialClickSnapshot = nil
         undoSnapshot = nil
         undoLabel = nil
         mode = .idle
@@ -1165,7 +1218,9 @@ public final class TimerEngine: ObservableObject {
             targetRatchetVisualAngle = 0
             if isTensionVisible { isTensionVisible = false }
             if tensionRatio != 0 { tensionRatio = 0 }
-            tpDetentEscapeAccum *= 0.25
+            tpDetentEscapeAccum = 0
+            tpDwellBaseRatio = 0
+            tpDwellDuration = 0
             tpLockPushAccum = 0
         }
         if lockHintHideAt > 0 && now >= lockHintHideAt {
@@ -1236,8 +1291,11 @@ public final class TimerEngine: ObservableObject {
         targetStrainZ = 0
         targetRatchetVisualAngle = 0
         tpDetentEscapeAccum = 0
+        tpDwellBaseRatio = 0
+        tpDwellDuration = 0
         tpLockPushAccum = 0
         tpScrollAudioAccum = 0
+        tpBypassDetentSlot = nil
         mouseDetentResist = nil
         mouseLockResist = nil
         if isTensionVisible { isTensionVisible = false }
