@@ -236,7 +236,12 @@ final class LinkageHostingView<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? {
         if let filter = hitTestFilter {
             let local = convert(point, from: superview)
-            if !filter(local, bounds.size) {
+            // NSHostingView is flipped (top-left origin), while filter expects bottom-left coordinates.
+            let bottomLeftPoint = NSPoint(
+                x: local.x,
+                y: isFlipped ? bounds.height - local.y : local.y
+            )
+            if !filter(bottomLeftPoint, bounds.size) {
                 return nil
             }
         }
