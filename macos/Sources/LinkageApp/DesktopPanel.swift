@@ -58,8 +58,20 @@ final class LinkagePanel: NSPanel {
 
     // Hardware-exact scroll interception (100% accurate Trackpad vs Notched Mouse Wheel!)
     override func scrollWheel(with event: NSEvent) {
+        let pt = event.locationInWindow
+        let size = contentView?.bounds.size ?? frame.size
+        guard engine.sizePreset.containsChassisPoint(
+            x: Double(pt.x),
+            y: Double(pt.y),
+            panelWidth: Double(size.width),
+            panelHeight: Double(size.height)
+        ) else {
+            return
+        }
+
         let now = ProcessInfo.processInfo.systemUptime
         let isTrackpad = event.hasPreciseScrollingDeltas
+        let isMomentum = !event.momentumPhase.isEmpty
         let deltaY = Double(event.scrollingDeltaY)
         let shiftHeld = event.modifierFlags.contains(.shift)
 
@@ -69,6 +81,7 @@ final class LinkagePanel: NSPanel {
             rawDeltaY: deltaY,
             isPreciseTrackpad: isTrackpad,
             shiftHeld: shiftHeld,
+            isMomentum: isMomentum,
             now: now
         )
     }
@@ -116,9 +129,9 @@ final class LinkagePanel: NSPanel {
 
     // Two-stage mechanical keyboard Upstroke (Spring Rebound!)
     override func keyUp(with event: NSEvent) {
-        if event.keyCode == 49 { // Space Upstroke -> Plunger plunges / pops!
+        if event.keyCode == 49 { // Space Upstroke -> Unified with dial tap (single toggle, double-tap -> Clock!)
             if engine.isClutchPressed {
-                engine.releaseClutchAndToggle(now: ProcessInfo.processInfo.systemUptime)
+                engine.handleDialTap(now: ProcessInfo.processInfo.systemUptime)
             }
             return
         }
@@ -130,6 +143,16 @@ final class LinkagePanel: NSPanel {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        let pt = event.locationInWindow
+        let size = contentView?.bounds.size ?? frame.size
+        guard engine.sizePreset.containsInteractivePoint(
+            x: Double(pt.x),
+            y: Double(pt.y),
+            panelWidth: Double(size.width),
+            panelHeight: Double(size.height)
+        ) else {
+            return
+        }
         let menu = NSMenu()
 
         let layerTitle = engine.windowLayer == .desktop ? "切换为置顶悬浮层" : "切换为桌面组件层"
@@ -206,5 +229,17 @@ final class LinkagePanel: NSPanel {
 
 /// Lightweight NSHostingView allowing immediate first-click interaction without mouseMoved overhead.
 final class LinkageHostingView<Content: View>: NSHostingView<Content> {
+    var hitTestFilter: ((NSPoint, NSSize) -> Bool)?
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let filter = hitTestFilter {
+            let local = convert(point, from: superview)
+            if !filter(local, bounds.size) {
+                return nil
+            }
+        }
+        return super.hitTest(point)
+    }
 }

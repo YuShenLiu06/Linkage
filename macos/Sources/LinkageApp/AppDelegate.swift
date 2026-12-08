@@ -113,7 +113,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         )
 
-        p.contentView = LinkageHostingView(rootView: rootView)
+        let hosting = LinkageHostingView(rootView: rootView)
+        hosting.hitTestFilter = { [weak self] point, size in
+            guard let self else { return false }
+            return self.engine.sizePreset.containsInteractivePoint(
+                x: Double(point.x),
+                y: Double(point.y),
+                panelWidth: Double(size.width),
+                panelHeight: Double(size.height)
+            )
+        }
+        p.contentView = hosting
         p.orderFrontRegardless()
         self.panel = p
     }

@@ -239,6 +239,110 @@ struct LinkageCoreSelfTest {
             expect(engine.formattedMMSS(engine.remainingSeconds) == "04:54", "dial immediately shows exact time on wake (got \(engine.formattedMMSS(engine.remainingSeconds)))")
         }
 
+        // 11. Issue #1: Scroll hit area strictly limited to visible rounded square chassis (excludes 36px margin & clipped corners)
+        do {
+            for preset in WidgetSizePreset.allCases {
+                let w = preset.chassisSize + 72
+                let h = preset.chassisSize + 68
+                let cx = w / 2.0
+                let cy = WidgetSizePreset.bottomPadding + preset.chassisSize / 2.0
+
+                expect(preset.containsChassisPoint(x: cx, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) center inside chassis")
+                expect(preset.containsChassisPoint(x: 36 + 10, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) left bezel inside chassis")
+                expect(!preset.containsChassisPoint(x: 10, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) left outer margin excluded")
+                expect(!preset.containsChassisPoint(x: w - 10, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) right outer margin excluded")
+                expect(!preset.containsChassisPoint(x: cx, y: 10, panelWidth: w, panelHeight: h), "\(preset.rawValue) bottom outer margin excluded")
+                expect(!preset.containsChassisPoint(x: cx, y: h - 5, panelWidth: w, panelHeight: h), "\(preset.rawValue) top outer margin excluded")
+                // Clipped corner outside cornerRadius
+                expect(!preset.containsChassisPoint(x: 36 + 1, y: 36 + 1, panelWidth: w, panelHeight: h), "\(preset.rawValue) outside rounded corner excluded")
+                // Top plunger hitbox: interactive for click, excluded from scroll chassis
+                let plungerY = WidgetSizePreset.bottomPadding + preset.chassisSize + 8
+                expect(!preset.containsChassisPoint(x: cx, y: plungerY, panelWidth: w, panelHeight: h), "\(preset.rawValue) top plunger excluded from scroll")
+                expect(preset.containsInteractivePoint(x: cx, y: plungerY, panelWidth: w, panelHeight: h), "\(preset.rawValue) top plunger remains clickable")
+            }
+        }
+
+        // 12. Issue #2: Unified Space & Dial double-tap -> Clock, and stale tap cleared on gear switch
+        do {
+            let engine = TimerEngine()
+            engine.engageGearMinutes(30, now: 1.0)
+
+            // Simulate two quick Space down/up strokes via pressClutchDown + handleDialTap
+            engine.pressClutchDown()
+            engine.handleDialTap(now: 2.0)
+            expect(engine.mode == .paused, "1st Space release pauses")
+
+            engine.pressClutchDown()
+            engine.handleDialTap(now: 2.25)
+            expect(engine.mode == .idle && engine.idleDisplay == .clock, "2nd Space release within 0.4s switches to Clock")
+            expect(engine.undoSnapshot != nil, "Space double-tap preserves undo snapshot")
+
+            engine.performUndo()
+            expect(engine.mode == .running && engine.totalSeconds == 30 * 60, "undo restores running state after Space double-tap")
+
+            // Stale tap before gear switch must not pair with a single tap right after switching
+            engine.handleDialTap(now: 5.0)
+            engine.engageGearMinutes(15, now: 5.1)
+            engine.handleDialTap(now: 5.2)
+            expect(engine.mode == .paused, "single tap right after gear switch pauses instead of jumping to Clock")
+        }
+
+        // 13. Issue #3: Trackpad tension progress bar runs ONCE (monotonic dwell->escape, no double-bar after unlock, momentum absorbed)
+        do {
+            // (a) Monotonic dwell -> escape across detent 30 (never resets toward 0 when dwell ends)
+            let engine = TimerEngine()
+            engine.commitMinuteValue(30, dir: 1, subtleSound: false, now: 10.0)
+            var lastRatio = 0.0
+            var escaped = false
+            var t = 10.03
+            for _ in 0..<40 {
+                engine.handleScroll(rawDeltaY: 12, isPreciseTrackpad: true, shiftHeld: false, isMomentum: false, now: t)
+                if engine.currentMinuteReadout == 31 {
+                    escaped = true
+                    break
+                }
+                expect(engine.tensionRatio + 1e-6 >= lastRatio, "tension bar monotonic across dwell->escape (prev=\(lastRatio), cur=\(engine.tensionRatio))")
+                lastRatio = engine.tensionRatio
+                t += 0.03
+            }
+            expect(escaped && lastRatio > 0.40, "escaped detent 30 after single continuous progress sweep")
+
+            // (b) Breaking running lock on preset detent 30 immediately allows smooth scrolling without a second tension bar
+            let lockEng = TimerEngine()
+            lockEng.engageGearMinutes(30, now: 1.0)
+            // Push actively past wakeThreshold (66)
+            lockEng.handleScroll(rawDeltaY: 35, isPreciseTrackpad: true, shiftHeld: false, isMomentum: false, now: 2.00)
+            expect(lockEng.mode == .running && lockEng.isTensionVisible, "1st lock push shows tension bar")
+            lockEng.handleScroll(rawDeltaY: 35, isPreciseTrackpad: true, shiftHeld: false, isMomentum: false, now: 2.02)
+            expect(lockEng.mode == .adjusting && !lockEng.isTensionVisible, "2nd lock push unlocks and clears tension bar")
+            // Next scroll immediately moves off 30 -> 31 with NO second tension bar
+            lockEng.handleScroll(rawDeltaY: 16, isPreciseTrackpad: true, shiftHeld: false, isMomentum: false, now: 2.04)
+            expect(lockEng.currentMinuteReadout == 31 && !lockEng.isTensionVisible, "scrolling right after unlock moves to 31 without running a second tension bar")
+
+            // (c) Momentum events never unlock running timer, never push detent bar, and magnetically stop on detents
+            let momEng = TimerEngine()
+            momEng.engageGearMinutes(30, now: 1.0)
+            for i in 0..<5 {
+                momEng.handleScroll(rawDeltaY: 40, isPreciseTrackpad: true, shiftHeld: false, isMomentum: true, now: 2.0 + Double(i) * 0.016)
+            }
+            expect(momEng.mode == .running && !momEng.isTensionVisible, "momentum never pushes lock bar or unlocks running timer")
+
+            // Glide by momentum from 29 -> 30 (detent), then subsequent momentum stops cleanly at 30
+            momEng.commitMinuteValue(29, dir: 1, subtleSound: false, now: 5.0)
+            for i in 0..<12 {
+                momEng.handleScroll(rawDeltaY: 20, isPreciseTrackpad: true, shiftHeld: false, isMomentum: true, now: 5.02 + Double(i) * 0.04)
+            }
+            expect(momEng.currentMinuteReadout == 30 && !momEng.isTensionVisible, "momentum glides onto detent 30 and stops with no tension bar")
+
+            // (d) Pushing UP at ∞ upper boundary never loops the tension bar
+            let infEng = TimerEngine()
+            infEng.commitMinuteValue(61, dir: 1, subtleSound: false, now: 8.0)
+            for i in 0..<10 {
+                infEng.handleScroll(rawDeltaY: 30, isPreciseTrackpad: true, shiftHeld: false, isMomentum: false, now: 8.30 + Double(i) * 0.03)
+            }
+            expect(infEng.isStopwatch && !infEng.isTensionVisible, "pushing up at ∞ boundary does not loop tension bar")
+        }
+
         print("LinkageCoreTests: \(passed) passed, \(failed) failed")
         if failed > 0 { exit(1) }
     }

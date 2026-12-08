@@ -154,6 +154,9 @@
     tpLockPushAccum: 0,
     tpScrollAudioAccum: 0,
     tpDwellUntil: 0,
+    tpDwellDuration: 0,
+    tpDwellBaseRatio: 0,
+    tpBypassDetentSlot: null,
 
     // Auto-engage timer
     engageStartAt: 0,
@@ -569,6 +572,8 @@
   function performUndo() {
     if (!state.undoSnapshot) return;
     cancelAutoEngage();
+    state.lastDialClickAt = 0;
+    state.preDialClickSnapshot = null;
     const s = state.undoSnapshot;
     clearUndoWindow();
     state.mode = s.mode;
@@ -600,8 +605,11 @@
     phys.targetStrainZ = 0;
     phys.targetRatchetVisualAngle = 0;
     state.tpDetentEscapeAccum = 0;
+    state.tpDwellBaseRatio = 0;
+    state.tpDwellDuration = 0;
     state.tpLockPushAccum = 0;
     state.tpScrollAudioAccum = 0;
+    state.tpBypassDetentSlot = null;
     state.mouseDetentResist = null;
     state.mouseLockResist = null;
     hideTension();
@@ -638,6 +646,8 @@
     audio.ensure();
     cancelAutoEngage();
     clearScrollStrain();
+    state.lastDialClickAt = 0;
+    state.preDialClickSnapshot = null;
 
     const faceIdx = explicitFaceIdx !== null ? explicitFaceIdx : BEZEL_FACES.indexOf(targetMin);
 
@@ -810,6 +820,8 @@
 
   function enterAdjustingMode(snapshotIfActive = true) {
     if (state.mode === 'adjusting') return;
+    state.lastDialClickAt = 0;
+    state.preDialClickSnapshot = null;
     if (snapshotIfActive && (state.mode === 'running' || state.mode === 'paused')) {
       state.undoSnapshot = {
         mode: state.mode,
@@ -899,9 +911,12 @@
       state.fluidMinutes = STOPWATCH_SLOT;
       const dwellMs = computeAdaptiveDwellMs();
       const now = performance.now();
+      state.tpDwellDuration = dwellMs;
       state.tpDwellUntil = now + dwellMs;
+      state.tpDwellBaseRatio = 0;
       state.mouseDwellUntil = now + dwellMs;
       state.tpDetentEscapeAccum = 0;
+      state.tpBypassDetentSlot = null;
       state.scrollStreak = 0;
       state.lastStepCommitAt = now;
       const infIdx = BEZEL_FACES.indexOf(0);
@@ -917,6 +932,9 @@
     state.remainingSeconds = clamped * 60;
     state.totalSeconds = clamped * 60;
     state.fluidMinutes = clamped;
+    if (state.tpBypassDetentSlot !== clamped) {
+      state.tpBypassDetentSlot = null;
+    }
 
     const detents = getAllDetentMinutes();
     const isDetent = detents.includes(clamped);
@@ -925,9 +943,12 @@
     if (isDetent) {
       const dwellMs = computeAdaptiveDwellMs();
       const now = performance.now();
+      state.tpDwellDuration = dwellMs;
       state.tpDwellUntil = now + dwellMs;
+      state.tpDwellBaseRatio = 0;
       state.mouseDwellUntil = now + dwellMs;
       state.tpDetentEscapeAccum = 0;
+      state.tpBypassDetentSlot = null;
       state.scrollStreak = 0;
       state.lastStepCommitAt = now;
       if (bezelIdx !== -1) rotateBezelToZenith(bezelIdx, false);
@@ -1059,6 +1080,7 @@
 
       clearScrollStrain();
       enterAdjustingMode(true);
+      state.tpBypassDetentSlot = state.isStopwatch ? STOPWATCH_SLOT : Math.max(1, Math.round(state.remainingSeconds / 60));
       emitWheelScrollTick(dir, true);
       updateUI();
       scheduleAutoEngage();
@@ -1068,13 +1090,29 @@
     enterAdjustingMode(true);
     const curInt = state.isStopwatch ? STOPWATCH_SLOT : Math.max(1, Math.round(state.remainingSeconds / 60));
     const detents = getAllDetentMinutes();
-    const onDetent = state.isStopwatch || detents.includes(curInt);
+    const onDetent = (state.isStopwatch || detents.includes(curInt)) && (state.tpBypassDetentSlot !== curInt);
+
+    const atBlockedBoundary = (curInt >= STOPWATCH_SLOT && dir > 0) || (curInt <= MIN_MIN && dir < 0);
+    if (onDetent && atBlockedBoundary) {
+      hideTension();
+      state.tpDetentEscapeAccum = 0;
+      state.tpDwellBaseRatio = 0;
+      phys.targetStrainZ = dir * 3.2;
+      clearTimeout(state._tpDetentDecay);
+      state._tpDetentDecay = setTimeout(() => { phys.targetStrainZ = 0; }, 120);
+      accumulateTrackpadScrollTick(signed, dir);
+      scheduleAutoEngage();
+      return;
+    }
 
     if (onDetent && now < state.tpDwellUntil) {
-      const remRatio = Math.max(0.18, Math.min(0.85, 1 - (state.tpDwellUntil - now) / MAX_DETENT_DWELL_MS));
-      phys.targetStrainZ = dir * 3.4;
-      phys.targetRatchetVisualAngle = dir * 4;
-      showTension(remRatio);
+      const dwellSpan = Math.max(10, state.tpDwellDuration || BASE_DETENT_DWELL_MS);
+      const dwellFrac = Math.max(0, Math.min(1, 1 - (state.tpDwellUntil - now) / dwellSpan));
+      const ratio = Math.max(state.tpDwellBaseRatio, dwellFrac * 0.40);
+      state.tpDwellBaseRatio = ratio;
+      phys.targetStrainZ = dir * (1.2 + ratio * 3.8);
+      phys.targetRatchetVisualAngle = dir * (1.5 + ratio * 3.5);
+      showTension(ratio);
       accumulateTrackpadScrollTick(signed, dir);
       scheduleAutoEngage();
       clearTimeout(state._tpDetentDecay);
@@ -1082,14 +1120,18 @@
         phys.targetStrainZ = 0;
         phys.targetRatchetVisualAngle = 0;
         hideTension();
-      }, 200);
+        state.tpDetentEscapeAccum = 0;
+        state.tpDwellBaseRatio = 0;
+        state.tpDwellDuration = 0;
+      }, 220);
       return;
     }
 
     if (onDetent) {
       const escapeThreshold = 58;
       state.tpDetentEscapeAccum += signed;
-      const ratio = Math.min(1, Math.abs(state.tpDetentEscapeAccum) / escapeThreshold);
+      const escFrac = Math.min(1, Math.abs(state.tpDetentEscapeAccum) / escapeThreshold);
+      const ratio = state.tpDwellBaseRatio + (1 - state.tpDwellBaseRatio) * escFrac;
       phys.targetStrainZ = Math.sign(state.tpDetentEscapeAccum) * ratio * 5.2;
       phys.targetRatchetVisualAngle = Math.sign(state.tpDetentEscapeAccum) * ratio * 5.0;
       showTension(ratio);
@@ -1098,18 +1140,20 @@
         const escDir = Math.sign(state.tpDetentEscapeAccum);
         clearScrollStrain();
         commitMinuteValue(curInt + escDir, escDir, true);
-      } else {
-        accumulateTrackpadScrollTick(signed, dir);
-        scheduleAutoEngage();
+        return;
       }
 
+      accumulateTrackpadScrollTick(signed, dir);
+      scheduleAutoEngage();
       clearTimeout(state._tpDetentDecay);
       state._tpDetentDecay = setTimeout(() => {
         phys.targetStrainZ = 0;
         phys.targetRatchetVisualAngle = 0;
         hideTension();
-        state.tpDetentEscapeAccum *= 0.25;
-      }, 210);
+        state.tpDetentEscapeAccum = 0;
+        state.tpDwellBaseRatio = 0;
+        state.tpDwellDuration = 0;
+      }, 220);
       return;
     }
 
@@ -1139,7 +1183,19 @@
     }
   }
 
+  function isPointInChassis(clientX, clientY) {
+    const rect = cubeShell.getBoundingClientRect();
+    if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+      return false;
+    }
+    const r = parseFloat(getComputedStyle(cubeShell).borderRadius) || 0;
+    const dx = Math.max(rect.left + r - clientX, 0, clientX - (rect.right - r));
+    const dy = Math.max(rect.top + r - clientY, 0, clientY - (rect.bottom - r));
+    return dx * dx + dy * dy <= r * r;
+  }
+
   function handleWidgetWheel(e) {
+    if (!isPointInChassis(e.clientX, e.clientY)) return;
     e.preventDefault();
     audio.ensure();
     if (Math.abs(e.deltaY) < 0.4) return;
@@ -1452,7 +1508,7 @@
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space' && state.heldKeys.has('Space')) {
       state.heldKeys.delete('Space');
-      releaseClutchAndToggle();
+      handleDialTap();
       return;
     }
 

@@ -156,6 +156,32 @@ public enum WidgetSizePreset: String, CaseIterable, Codable, Identifiable {
         case .large: return 46
         }
     }
+
+    public static let horizontalPadding: Double = 36
+    public static let bottomPadding: Double = 36
+
+    /// True when an AppKit window-local point (bottom-left origin) is inside the visible rounded square chassis.
+    public func containsChassisPoint(x: Double, y: Double, panelWidth: Double, panelHeight: Double) -> Bool {
+        let minX = (panelWidth - chassisSize) / 2.0
+        let minY = Self.bottomPadding
+        let maxX = minX + chassisSize
+        let maxY = minY + chassisSize
+        guard x >= minX, x <= maxX, y >= minY, y <= maxY else { return false }
+        let r = cornerRadius
+        let dx = max(minX + r - x, 0.0, x - (maxX - r))
+        let dy = max(minY + r - y, 0.0, y - (maxY - r))
+        return dx * dx + dy * dy <= r * r
+    }
+
+    /// True when an AppKit window-local point lies inside the visible chassis or top plunger hitbox.
+    public func containsInteractivePoint(x: Double, y: Double, panelWidth: Double, panelHeight: Double) -> Bool {
+        if containsChassisPoint(x: x, y: y, panelWidth: panelWidth, panelHeight: panelHeight) {
+            return true
+        }
+        let midX = panelWidth / 2.0
+        let chassisTopY = Self.bottomPadding + chassisSize
+        return abs(x - midX) <= 18.0 && y >= chassisTopY - 4.0 && y <= chassisTopY + 14.0
+    }
 }
 
 public enum WindowLayerMode: String, CaseIterable, Codable, Identifiable {
