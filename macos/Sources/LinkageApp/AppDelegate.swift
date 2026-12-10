@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Panel Setup
     private func panelDimensions(for preset: WidgetSizePreset) -> NSSize {
-        NSSize(width: preset.chassisSize + 72, height: preset.chassisSize + 68)
+        NSSize(width: preset.panelWidth, height: preset.panelHeight)
     }
 
     private func setupDesktopPanel() {
@@ -143,8 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func defaultTopRightOrigin(size: NSSize) -> NSPoint {
         let vis = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         return NSPoint(
-            x: vis.maxX - size.width - 36,
-            y: vis.maxY - size.height - 28
+            x: vis.maxX - size.width,
+            y: vis.maxY - size.height
         )
     }
 
@@ -271,7 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let chassisSize = engine.sizePreset.chassisSize
         let chassisAppKit = NSRect(
             x: f.minX + (f.width - chassisSize) / 2.0,
-            y: f.minY + 36.0,
+            y: f.minY + WidgetSizePreset.bottomPadding,
             width: chassisSize,
             height: chassisSize
         )

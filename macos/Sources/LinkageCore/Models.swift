@@ -157,8 +157,18 @@ public enum WidgetSizePreset: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    public static let horizontalPadding: Double = 36
-    public static let bottomPadding: Double = 36
+    public static let horizontalPadding: Double = 72
+    public static let topPadding: Double = 54
+    public static let bottomPadding: Double = 80
+    public static let plungerHeadroom: Double = 14
+
+    public var panelWidth: Double {
+        chassisSize + Self.horizontalPadding * 2
+    }
+
+    public var panelHeight: Double {
+        chassisSize + Self.plungerHeadroom + Self.topPadding + Self.bottomPadding
+    }
 
     /// True when an AppKit window-local point (bottom-left origin) is inside the visible rounded square chassis.
     public func containsChassisPoint(x: Double, y: Double, panelWidth: Double, panelHeight: Double) -> Bool {

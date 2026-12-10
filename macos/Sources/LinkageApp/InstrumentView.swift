@@ -20,6 +20,13 @@ struct InstrumentView: View {
         let size = engine.sizePreset.chassisSize
         let dialSize = engine.sizePreset.dialSize
         let radius = engine.sizePreset.cornerRadius
+        let lift = max(0.0, min(1.0, engine.dragLift))
+        let shadowOpacity = 0.34 + 0.08 * lift
+        let shadowRadius = 14.0 + 8.0 * lift
+        let shadowOffsetY = 7.0 + 5.0 * lift
+        let tiltRad = (engine.dragSwayZ + engine.strainZ) * .pi / 180.0
+        let shadowX = sin(tiltRad) * shadowOffsetY
+        let shadowY = cos(tiltRad) * shadowOffsetY
 
         ZStack(alignment: .top) {
             // Back Layer: Top 12-o'clock Moving Plunger Rod (retracts cleanly INSIDE the housing — zero front-face clipping!)
@@ -27,38 +34,41 @@ struct InstrumentView: View {
 
             // Middle Layer: Main CNC Squircle Instrument
             ZStack {
-                // Rotating CNC Chassis
-                ZStack {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: palette.chassisStops,
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
+                // Chassis shell + world-space drop shadow (applied AFTER shellRollZ so light stays downward)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: palette.chassisStops,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
-                        .overlay(
-                            Group {
-                                if palette.isWood {
-                                    WoodGrainOverlay()
-                                        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                                }
+                    )
+                    .overlay(
+                        Group {
+                            if palette.isWood {
+                                WoodGrainOverlay()
+                                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                             }
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                                .strokeBorder(
-                                    engine.isFocused ? palette.signal.opacity(0.85) : palette.chassisBorder,
-                                    lineWidth: engine.isFocused ? 1.5 : 1.0
-                                )
-                        )
-                        .shadow(
-                            color: Color.black.opacity(engine.dragLift > 0.2 ? 0.42 : 0.34),
-                            radius: engine.dragLift > 0.2 ? 22 : 14,
-                            x: 0,
-                            y: engine.dragLift > 0.2 ? 12 : 7
-                        )
+                        }
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(
+                                engine.isFocused ? palette.signal.opacity(0.85) : palette.chassisBorder,
+                                lineWidth: engine.isFocused ? 1.5 : 1.0
+                            )
+                    )
+                    .frame(width: size, height: size)
+                    .rotationEffect(.degrees(engine.shellRollZ))
+                    .shadow(
+                        color: Color.black.opacity(shadowOpacity),
+                        radius: shadowRadius,
+                        x: shadowX,
+                        y: shadowY
+                    )
 
+                // Rotating front hardware (pins, bezel numbers, OLED dial)
+                ZStack {
                     // 4 Micro Corner Precision Pins
                     cornerPins(size: size)
 
@@ -75,7 +85,7 @@ struct InstrumentView: View {
                 .frame(width: size, height: size)
                 .rotationEffect(.degrees(engine.shellRollZ))
             }
-            .padding(.top, 14)
+            .padding(.top, WidgetSizePreset.plungerHeadroom)
 
             // Front Layer: Flush Rim Collar & Top Plunger Tap Hitbox (sits strictly on top edge, clear of bezel digits!)
             topPlungerCollarAndHitbox()
@@ -108,9 +118,9 @@ struct InstrumentView: View {
                     onEndWindowDrag()
                 }
         )
-        .padding(.horizontal, 36)
-        .padding(.top, 18)
-        .padding(.bottom, 36)
+        .padding(.horizontal, WidgetSizePreset.horizontalPadding)
+        .padding(.top, WidgetSizePreset.topPadding)
+        .padding(.bottom, WidgetSizePreset.bottomPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         .background(Color.clear)
     }

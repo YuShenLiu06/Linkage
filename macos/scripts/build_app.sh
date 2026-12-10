@@ -30,9 +30,35 @@ mkdir -p "$MACOS_BIN_DIR" "$SFX_DST"
 
 cp "$BIN_PATH" "$MACOS_BIN_DIR/$APP_NAME"
 cp "$REPO_ROOT/audio/sfx/"*.wav "$SFX_DST/"
-if [[ -f "$MACOS_DIR/Resources/AppIcon.icns" ]]; then
-  cp "$MACOS_DIR/Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+ICON_SRC="$MACOS_DIR/Resources/AppIcon.icns"
+if [[ ! -f "$ICON_SRC" ]]; then
+  echo "ERROR: AppIcon.icns not found at $ICON_SRC" >&2
+  exit 1
 fi
+python3 - "$ICON_SRC" <<'PY'
+import struct, sys
+
+path = sys.argv[1]
+with open(path, "rb") as f:
+    data = f.read()
+if len(data) < 8 or data[:4] != b"icns":
+    sys.exit(f"ERROR: {path} is not a valid icns file")
+
+chunks = set()
+pos = 8
+while pos + 8 <= len(data):
+    tag, length = struct.unpack(">4sI", data[pos:pos+8])
+    if length < 8 or pos + length > len(data):
+        sys.exit(f"ERROR: truncated chunk in {path}")
+    chunks.add(tag)
+    pos += length
+
+required = {b"ic04", b"ic05", b"ic07", b"ic08", b"ic09", b"ic10", b"ic11", b"ic12", b"ic13", b"ic14"}
+missing = sorted(t.decode() for t in (required - chunks))
+if missing:
+    sys.exit(f"ERROR: {path} missing required iconutil chunks: {', '.join(missing)}")
+PY
+cp "$ICON_SRC" "$RESOURCES_DIR/AppIcon.icns"
 
 cat > "$CONTENTS/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -67,6 +93,7 @@ PLIST
 
 echo "==> Ad-hoc code signing $APP_BUNDLE..."
 codesign --force --deep --sign - "$APP_BUNDLE"
+touch "$APP_BUNDLE"
 
 WAV_COUNT="$(ls -1 "$SFX_DST"/*.wav | wc -l | tr -d ' ')"
 SHA256="$(shasum -a 256 "$MACOS_BIN_DIR/$APP_NAME" | awk '{print $1}')"

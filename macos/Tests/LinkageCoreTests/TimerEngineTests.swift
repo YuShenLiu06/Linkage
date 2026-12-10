@@ -239,24 +239,27 @@ struct LinkageCoreSelfTest {
             expect(engine.formattedMMSS(engine.remainingSeconds) == "04:54", "dial immediately shows exact time on wake (got \(engine.formattedMMSS(engine.remainingSeconds)))")
         }
 
-        // 11. Issue #1: Scroll hit area strictly limited to visible rounded square chassis (excludes 36px margin & clipped corners)
+        // 11. Issue #1: Scroll hit area strictly limited to visible rounded square chassis (excludes transparent shadow margin & clipped corners)
         do {
             for preset in WidgetSizePreset.allCases {
-                let w = preset.chassisSize + 72
-                let h = preset.chassisSize + 68
+                let w = preset.panelWidth
+                let h = preset.panelHeight
                 let cx = w / 2.0
                 let cy = WidgetSizePreset.bottomPadding + preset.chassisSize / 2.0
+                let padH = WidgetSizePreset.horizontalPadding
+                let padB = WidgetSizePreset.bottomPadding
 
+                expect(padH >= 72 && padB >= 80 && WidgetSizePreset.topPadding >= 54, "\(preset.rawValue) panel margins clear lifted drag shadow without clipping")
                 expect(preset.containsChassisPoint(x: cx, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) center inside chassis")
-                expect(preset.containsChassisPoint(x: 36 + 10, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) left bezel inside chassis")
+                expect(preset.containsChassisPoint(x: padH + 10, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) left bezel inside chassis")
                 expect(!preset.containsChassisPoint(x: 10, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) left outer margin excluded")
                 expect(!preset.containsChassisPoint(x: w - 10, y: cy, panelWidth: w, panelHeight: h), "\(preset.rawValue) right outer margin excluded")
                 expect(!preset.containsChassisPoint(x: cx, y: 10, panelWidth: w, panelHeight: h), "\(preset.rawValue) bottom outer margin excluded")
                 expect(!preset.containsChassisPoint(x: cx, y: h - 5, panelWidth: w, panelHeight: h), "\(preset.rawValue) top outer margin excluded")
                 // Clipped corner outside cornerRadius
-                expect(!preset.containsChassisPoint(x: 36 + 1, y: 36 + 1, panelWidth: w, panelHeight: h), "\(preset.rawValue) outside rounded corner excluded")
+                expect(!preset.containsChassisPoint(x: padH + 1, y: padB + 1, panelWidth: w, panelHeight: h), "\(preset.rawValue) outside rounded corner excluded")
                 // Top plunger hitbox: interactive for click, excluded from scroll chassis
-                let plungerY = WidgetSizePreset.bottomPadding + preset.chassisSize + 8
+                let plungerY = padB + preset.chassisSize + 8
                 expect(!preset.containsChassisPoint(x: cx, y: plungerY, panelWidth: w, panelHeight: h), "\(preset.rawValue) top plunger excluded from scroll")
                 expect(preset.containsInteractivePoint(x: cx, y: plungerY, panelWidth: w, panelHeight: h), "\(preset.rawValue) top plunger remains clickable")
             }
