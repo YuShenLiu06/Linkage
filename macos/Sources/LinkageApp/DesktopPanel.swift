@@ -33,7 +33,71 @@ final class LinkagePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    // Quiet may temporarily lift this panel. Never change the user's saved layer.
+    private(set) var isAboveQuiet = false
+    private var quietWatchdog: Timer?
+
+    func observeQuietLayer() {
+        let refresh = #selector(quietVisibilityChanged)
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: refresh, name: .init("local.yushen.quietmotion.visibilityChanged"), object: nil
+        )
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didTerminateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
+                     NSWorkspace.screensDidWakeNotification] {
+            workspace.addObserver(self, selector: refresh, name: name, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: refresh, name: NSWindow.didChangeScreenNotification, object: self)
+        NotificationCenter.default.addObserver(self, selector: refresh, name: NSApplication.didUnhideNotification, object: NSApp)
+        refreshQuietLayer()
+    }
+
+    @objc private func quietVisibilityChanged() {
+        refreshQuietLayer()
+        // WindowServer may still be publishing the new order as the hint arrives.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.refreshQuietLayer() }
+    }
+
+    private func refreshQuietLayer() {
+        let lift = isVisible && !NSApp.isHidden && hasQuietWindowOnScreen()
+        guard lift != isAboveQuiet else { return }
+        isAboveQuiet = lift
+        applyLayerMode(engine.windowLayer)
+        // An accessory process can disappear without delivering a final notification.
+        quietWatchdog?.invalidate()
+        quietWatchdog = lift ? Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            self.refreshQuietLayer()
+        } : nil
+    }
+
+    private func hasQuietWindowOnScreen() -> Bool {
+        guard let display = screen?.frame, let primary = NSScreen.screens.first else { return false }
+        let ids = ["local.yushen.quietmotion.central", "local.yushen.quietmotion.ember", "local.yushen.quietmotion.product"]
+        let pids = Set(ids.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
+            .filter { !$0.isTerminated && !$0.isHidden }.map(\.processIdentifier))
+        guard !pids.isEmpty,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return false }
+        let target = CGRect(x: display.minX, y: primary.frame.height - display.maxY,
+                            width: display.width, height: display.height)
+        return windows.contains { entry in
+            guard let pid = entry[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid),
+                  let layer = entry[kCGWindowLayer as String] as? Int,
+                  layer == 2 || layer == NSWindow.Level.screenSaver.rawValue - 3,
+                  let alpha = entry[kCGWindowAlpha as String] as? Double, alpha > 0,
+                  let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+            return target.insetBy(dx: -1, dy: -1).contains(rect) && rect.insetBy(dx: -1, dy: -1).contains(target)
+        }
+    }
+
     func applyLayerMode(_ mode: WindowLayerMode) {
+        if isAboveQuiet {
+            level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 2)
+            collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            return
+        }
         switch mode {
         case .desktop:
             // Sits cleanly right above desktop icons, never covering normal windows!
