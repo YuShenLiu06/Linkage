@@ -126,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         p.contentView = hosting
         p.orderFrontRegardless()
         self.panel = p
+        p.observeQuietLayer()
     }
 
     private func initialWindowOrigin(size: NSSize) -> NSPoint {
@@ -241,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shouldPause: Bool
         if isScreenAsleep || !panel.occlusionState.contains(.visible) {
             shouldPause = true
-        } else if engine.windowLayer == .desktop {
+        } else if engine.windowLayer == .desktop && !panel.isAboveQuiet {
             // In Desktop mode: pause rendering whenever normal app windows cover the dial (just like Wallpaper Engine!)
             shouldPause = isDesktopChassisOccluded(panel: panel)
         } else {
