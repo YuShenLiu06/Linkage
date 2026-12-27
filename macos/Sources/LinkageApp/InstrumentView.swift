@@ -8,6 +8,7 @@ struct InstrumentView: View {
     var onMoveWindowDrag: () -> Void
     var onEndWindowDrag: () -> Void
     var onFocusRequest: () -> Void
+    var onRevealDrawer: () -> Void
 
     @State private var isDraggingWindow = false
     @State private var lastScreenMouseX: CGFloat = 0
@@ -21,12 +22,23 @@ struct InstrumentView: View {
         let dialSize = engine.sizePreset.dialSize
         let radius = engine.sizePreset.cornerRadius
         let lift = max(0.0, min(1.0, engine.dragLift))
-        let shadowOpacity = 0.34 + 0.08 * lift
-        let shadowRadius = 14.0 + 8.0 * lift
-        let shadowOffsetY = 7.0 + 5.0 * lift
+        let collapse = max(0.0, min(1.0, engine.drawerCollapseProgress))
+        let shadowFade = engine.dockedEdge == nil ? 1.0 : (1.0 - 0.55 * collapse)
+        let shadowRadiusFade = engine.dockedEdge == nil ? 1.0 : (1.0 - 0.65 * collapse)
+        let shadowOpacity = (0.34 + 0.08 * lift) * shadowFade
+        let shadowRadius = (14.0 + 8.0 * lift) * shadowRadiusFade
+        let shadowOffsetY = (7.0 + 5.0 * lift) * shadowFade
         let tiltRad = (engine.dragSwayZ + engine.strainZ) * .pi / 180.0
         let shadowX = sin(tiltRad) * shadowOffsetY
         let shadowY = cos(tiltRad) * shadowOffsetY
+        let drawerOffset: EdgePoint = {
+            guard let edge = engine.dockedEdge else { return EdgePoint(x: 0, y: 0) }
+            return EdgeDrawerGeometry.visualOffsetSwiftUI(
+                edge: edge,
+                preset: engine.sizePreset,
+                collapseProgress: collapse
+            )
+        }()
 
         ZStack(alignment: .top) {
             // Back Layer: Top 12-o'clock Moving Plunger Rod (retracts cleanly INSIDE the housing — zero front-face clipping!)
@@ -84,6 +96,24 @@ struct InstrumentView: View {
                 }
                 .frame(width: size, height: size)
                 .rotationEffect(.degrees(engine.shellRollZ))
+
+                if let previewEdge = engine.drawerPreviewEdge {
+                    edgeDockPreviewRail(edge: previewEdge, size: size)
+                }
+
+                if let dockedEdge = engine.dockedEdge, collapse > 0.55 {
+                    collapsedDrawerGrip(edge: dockedEdge, size: size, collapse: collapse)
+                }
+
+                if engine.drawerCollapseProgress >= EdgeDrawerGeometry.collapsedScrollBlockProgress {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(Color.clear)
+                        .frame(width: size, height: size)
+                        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                        .onTapGesture {
+                            onRevealDrawer()
+                        }
+                }
             }
             .padding(.top, WidgetSizePreset.plungerHeadroom)
 
@@ -121,8 +151,62 @@ struct InstrumentView: View {
         .padding(.horizontal, WidgetSizePreset.horizontalPadding)
         .padding(.top, WidgetSizePreset.topPadding)
         .padding(.bottom, WidgetSizePreset.bottomPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .offset(x: drawerOffset.x, y: drawerOffset.y)
+        .frame(width: engine.sizePreset.panelWidth, height: engine.sizePreset.panelHeight, alignment: .center)
+        .clipShape(EdgeDrawerClipShape(edge: engine.dockedEdge, preset: engine.sizePreset))
         .background(Color.clear)
+    }
+
+    private func edgeDockPreviewRail(edge: DockEdge, size: Double) -> some View {
+        let barLength = max(44.0, size * 0.36)
+        let inset = size / 2.0 - 4.0
+        let isHorizontal = (edge == .top || edge == .bottom)
+        let pos: CGPoint = {
+            switch edge {
+            case .top:    return CGPoint(x: 0, y: -inset)
+            case .bottom: return CGPoint(x: 0, y: inset)
+            case .left:   return CGPoint(x: -inset, y: 0)
+            case .right:  return CGPoint(x: inset, y: 0)
+            }
+        }()
+
+        return Capsule(style: .continuous)
+            .fill(palette.signal)
+            .frame(width: isHorizontal ? barLength : 3.0, height: isHorizontal ? 3.0 : barLength)
+            .shadow(color: palette.signalGlow, radius: 6, x: 0, y: 0)
+            .offset(x: pos.x, y: pos.y)
+            .allowsHitTesting(false)
+    }
+
+    private func collapsedDrawerGrip(edge: DockEdge, size: Double, collapse: Double) -> some View {
+        let opacity = min(1.0, max(0.0, (collapse - 0.55) / 0.35))
+        let isHorizontal = (edge == .top || edge == .bottom)
+        let gripLength = max(28.0, size * 0.18)
+        let inset = size / 2.0 - 5.5
+        let pos: CGPoint = {
+            switch edge {
+            case .left:   return CGPoint(x: inset, y: 0)
+            case .right:  return CGPoint(x: -inset, y: 0)
+            case .top:    return CGPoint(x: 0, y: inset)
+            case .bottom: return CGPoint(x: 0, y: -inset)
+            }
+        }()
+        let gripColor: Color = {
+            switch engine.mode {
+            case .running, .done: return palette.signal
+            case .paused:         return palette.signal.opacity(0.55)
+            case .idle, .adjusting: return palette.chassisBorder
+            }
+        }()
+        let isLit = (engine.mode == .running || engine.mode == .done)
+
+        return Capsule(style: .continuous)
+            .fill(gripColor)
+            .frame(width: isHorizontal ? gripLength : 3.0, height: isHorizontal ? 3.0 : gripLength)
+            .shadow(color: isLit ? palette.signalGlow.opacity(0.75) : .clear, radius: 3, x: 0, y: 0)
+            .opacity(opacity)
+            .offset(x: pos.x, y: pos.y)
+            .allowsHitTesting(false)
     }
 
     // MARK: - Top 12-o'clock Mechanical Locking Plunger (Retracts Inside Housing — Zero Clipping!)
@@ -179,9 +263,13 @@ struct InstrumentView: View {
                 .shadow(color: engine.mode == .paused ? palette.signalGlow.opacity(0.65) : .clear, radius: 4)
                 .offset(y: 12)
         }
-        .frame(width: 36, height: 18, alignment: .top)
+        .frame(width: 26, height: 18, alignment: .top)
         .contentShape(Rectangle())
         .onTapGesture {
+            if engine.drawerCollapseProgress >= EdgeDrawerGeometry.collapsedScrollBlockProgress {
+                onRevealDrawer()
+                return
+            }
             onFocusRequest()
             engine.pressClutchDown()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
@@ -239,6 +327,10 @@ struct InstrumentView: View {
             .contentShape(Rectangle())
             .offset(x: pos.x, y: pos.y)
             .onTapGesture {
+                if engine.drawerCollapseProgress >= EdgeDrawerGeometry.collapsedScrollBlockProgress {
+                    onRevealDrawer()
+                    return
+                }
                 onFocusRequest()
                 engine.handleBezelClick(faceIdx: faceIdx, now: ProcessInfo.processInfo.systemUptime)
             }
@@ -354,6 +446,10 @@ struct InstrumentView: View {
         .frame(width: dialSize, height: dialSize)
         .contentShape(Circle())
         .onTapGesture {
+            if engine.drawerCollapseProgress >= EdgeDrawerGeometry.collapsedScrollBlockProgress {
+                onRevealDrawer()
+                return
+            }
             onFocusRequest()
             engine.pressClutchDown()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) {
@@ -455,6 +551,19 @@ struct InstrumentView: View {
 }
 
 // MARK: - Custom Shapes & Textures
+private struct EdgeDrawerClipShape: Shape {
+    let edge: DockEdge?
+    let preset: WidgetSizePreset
+
+    func path(in rect: CGRect) -> Path {
+        guard let edge else {
+            return Path(rect)
+        }
+        let clip = EdgeDrawerGeometry.visibleClipRectSwiftUI(edge: edge, preset: preset)
+        return Path(CGRect(x: clip.minX, y: clip.minY, width: clip.width, height: clip.height))
+    }
+}
+
 private struct WoodGrainOverlay: View {
     var body: some View {
         Canvas { ctx, size in

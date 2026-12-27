@@ -9,6 +9,7 @@ import LinkageCore
 final class LinkagePanel: NSPanel {
     private let engine: TimerEngine
     var onContextMenuAction: ((String) -> Void)?
+    var onContextMenuVisibilityChanged: ((Bool) -> Void)?
 
     init(engine: TimerEngine, contentRect: NSRect) {
         self.engine = engine
@@ -25,13 +26,40 @@ final class LinkagePanel: NSPanel {
         hidesOnDeactivate = false
         isMovableByWindowBackground = false
         acceptsMouseMovedEvents = false
-        ignoresMouseEvents = false
+        // Do not assign ignoresMouseEvents: explicitly setting it to false disables
+        // AppKit's automatic WindowServer alpha click-through on transparent panels.
 
         applyLayerMode(engine.windowLayer)
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool {
+        engine.drawerCollapseProgress < EdgeDrawerGeometry.collapsedScrollBlockProgress
+    }
     override var canBecomeMain: Bool { false }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            let pt = event.locationInWindow
+            guard EdgeDrawerGeometry.containsInteractivePoint(
+                x: Double(pt.x),
+                y: Double(pt.y),
+                preset: engine.sizePreset,
+                edge: engine.dockedEdge,
+                collapseProgress: engine.drawerCollapseProgress,
+                chassisOnly: false
+            ) else {
+                return
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
 
     // Quiet may temporarily lift this panel. Never change the user's saved layer.
     private(set) var isAboveQuiet = false
@@ -123,12 +151,13 @@ final class LinkagePanel: NSPanel {
     // Hardware-exact scroll interception (100% accurate Trackpad vs Notched Mouse Wheel!)
     override func scrollWheel(with event: NSEvent) {
         let pt = event.locationInWindow
-        let size = contentView?.bounds.size ?? frame.size
-        guard engine.sizePreset.containsChassisPoint(
+        guard EdgeDrawerGeometry.containsInteractivePoint(
             x: Double(pt.x),
             y: Double(pt.y),
-            panelWidth: Double(size.width),
-            panelHeight: Double(size.height)
+            preset: engine.sizePreset,
+            edge: engine.dockedEdge,
+            collapseProgress: engine.drawerCollapseProgress,
+            chassisOnly: true
         ) else {
             return
         }
@@ -152,6 +181,7 @@ final class LinkagePanel: NSPanel {
 
     // Two-stage mechanical keyboard Downstroke
     override func keyDown(with event: NSEvent) {
+        guard engine.drawerCollapseProgress < EdgeDrawerGeometry.collapsedScrollBlockProgress else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let mods = event.modifierFlags.intersection([.command, .control, .option])
 
@@ -193,6 +223,7 @@ final class LinkagePanel: NSPanel {
 
     // Two-stage mechanical keyboard Upstroke (Spring Rebound!)
     override func keyUp(with event: NSEvent) {
+        guard engine.drawerCollapseProgress < EdgeDrawerGeometry.collapsedScrollBlockProgress else { return }
         if event.keyCode == 49 { // Space Upstroke -> Unified with dial tap (single toggle, double-tap -> Clock!)
             if engine.isClutchPressed {
                 engine.handleDialTap(now: ProcessInfo.processInfo.systemUptime)
@@ -207,13 +238,15 @@ final class LinkagePanel: NSPanel {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        guard engine.drawerCollapseProgress < EdgeDrawerGeometry.collapsedScrollBlockProgress else { return }
         let pt = event.locationInWindow
-        let size = contentView?.bounds.size ?? frame.size
-        guard engine.sizePreset.containsInteractivePoint(
+        guard EdgeDrawerGeometry.containsInteractivePoint(
             x: Double(pt.x),
             y: Double(pt.y),
-            panelWidth: Double(size.width),
-            panelHeight: Double(size.height)
+            preset: engine.sizePreset,
+            edge: engine.dockedEdge,
+            collapseProgress: engine.drawerCollapseProgress,
+            chassisOnly: false
         ) else {
             return
         }
@@ -246,6 +279,12 @@ final class LinkagePanel: NSPanel {
         neutralItem.target = self
         menu.addItem(neutralItem)
 
+        if engine.dockedEdge != nil {
+            let undockItem = NSMenuItem(title: "取消贴边收起", action: #selector(menuUndockWidget), keyEquivalent: "")
+            undockItem.target = self
+            menu.addItem(undockItem)
+        }
+
         let centerItem = NSMenuItem(title: "居中复位位置", action: #selector(menuCenterWidget), keyEquivalent: "")
         centerItem.target = self
         menu.addItem(centerItem)
@@ -256,12 +295,15 @@ final class LinkagePanel: NSPanel {
         quitItem.target = self
         menu.addItem(quitItem)
 
+        onContextMenuVisibilityChanged?(true)
+        defer { onContextMenuVisibilityChanged?(false) }
         NSMenu.popUpContextMenu(menu, with: event, for: contentView!)
     }
 
     @objc private func menuToggleLayer() { onContextMenuAction?("toggleLayer") }
     @objc private func menuOpenPrefs() { onContextMenuAction?("openPrefs") }
     @objc private func menuReturnNeutral() { engine.returnToNeutral() }
+    @objc private func menuUndockWidget() { onContextMenuAction?("undock") }
     @objc private func menuCenterWidget() { onContextMenuAction?("center") }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
@@ -291,11 +333,46 @@ final class LinkagePanel: NSPanel {
     }
 }
 
-/// Lightweight NSHostingView allowing immediate first-click interaction without mouseMoved overhead.
 final class LinkageHostingView<Content: View>: NSHostingView<Content> {
     var hitTestFilter: ((NSPoint, NSSize) -> Bool)?
+    var onPointerMoved: (() -> Void)? {
+        didSet { updateTrackingAreas() }
+    }
+    private var pointerTrackingArea: NSTrackingArea?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = pointerTrackingArea {
+            removeTrackingArea(existing)
+            pointerTrackingArea = nil
+        }
+        guard onPointerMoved != nil else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        pointerTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        onPointerMoved?()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onPointerMoved?()
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        onPointerMoved?()
+    }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         if let filter = hitTestFilter {

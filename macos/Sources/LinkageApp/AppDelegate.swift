@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let engine = TimerEngine()
     private let sound = SoundEngine()
     private var panel: LinkagePanel!
+    private var hostingView: LinkageHostingView<InstrumentView>?
     private var statusItem: NSStatusItem!
     private var menuPanel: MenuBarDropdownPanel?
     private var globalClickMonitor: Any?
@@ -34,6 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var dragOriginOnBegin: NSPoint = .zero
     private var dragMouseScreenOnBegin: NSPoint = .zero
+    private var isDraggingWindow: Bool = false
+    private var isContextMenuOpen: Bool = false
+
+    private var drawerState = EdgeDrawerState()
+    private var drawerGlobalMouseMonitor: Any?
+    private var drawerLocalMouseMonitor: Any?
+    private var drawerCheckTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         loadPersistedSettings()
@@ -41,6 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         engine.onEffect = { [weak self] effect in
             self?.sound.handle(effect)
+            if case .alarmComplete = effect {
+                self?.handleAlarmRevealIfDocked()
+            }
         }
         engine.onSettingsChanged = { [weak self] in
             self?.syncSoundPreferences()
@@ -62,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         closeMenuPanel()
+        teardownDrawerMonitors()
         frameTimer?.invalidate()
         savePersistedSettings()
     }
@@ -80,28 +92,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         p.onContextMenuAction = { [weak self] action in
             self?.handleContextMenuAction(action)
         }
+        p.onContextMenuVisibilityChanged = { [weak self] visible in
+            guard let self else { return }
+            self.isContextMenuOpen = visible
+            if !visible {
+                self.evaluateDrawerPointer()
+            }
+        }
 
         let rootView = InstrumentView(
             engine: engine,
             onBeginWindowDrag: { [weak self] in
                 guard let self else { return }
+                self.isDraggingWindow = true
+                self.drawerCheckTimer?.invalidate()
+                self.drawerCheckTimer = nil
+                let adjusted = self.drawerState.beginDrag(
+                    panelOrigin: Self.edgePoint(self.panel.frame.origin),
+                    preset: self.engine.sizePreset,
+                    currentCollapseProgress: self.engine.drawerCollapseProgress
+                )
+                self.panel.setFrameOrigin(NSPoint(x: adjusted.x, y: adjusted.y))
+                self.engine.dockedEdge = nil
+                self.engine.drawerPreviewEdge = nil
+                self.engine.snapDrawerCollapse(0.0)
+                self.syncDrawerRuntimeState()
                 self.dragOriginOnBegin = self.panel.frame.origin
                 self.dragMouseScreenOnBegin = NSEvent.mouseLocation
                 self.ensureHighRefreshLoop()
             },
             onMoveWindowDrag: { [weak self] in
                 guard let self else { return }
-                // Use absolute AppKit screen coordinates (NSEvent.mouseLocation) -> ZERO window feedback flicker!
                 let cur = NSEvent.mouseLocation
-                let nextOrigin = NSPoint(
-                    x: self.dragOriginOnBegin.x + (cur.x - self.dragMouseScreenOnBegin.x),
-                    y: self.dragOriginOnBegin.y + (cur.y - self.dragMouseScreenOnBegin.y)
+                let rawOrigin = EdgePoint(
+                    x: Double(self.dragOriginOnBegin.x + (cur.x - self.dragMouseScreenOnBegin.x)),
+                    y: Double(self.dragOriginOnBegin.y + (cur.y - self.dragMouseScreenOnBegin.y))
                 )
-                self.panel.setFrameOrigin(nextOrigin)
+                let upd = self.drawerState.updateDrag(
+                    panelOrigin: rawOrigin,
+                    preset: self.engine.sizePreset,
+                    screens: self.currentScreenBounds(),
+                    enabled: self.engine.edgeDrawerEnabled
+                )
+                if abs(upd.clampedOrigin.x - rawOrigin.x) > 0.001 {
+                    self.dragOriginOnBegin.x = CGFloat(upd.clampedOrigin.x)
+                    self.dragMouseScreenOnBegin.x = cur.x
+                }
+                if abs(upd.clampedOrigin.y - rawOrigin.y) > 0.001 {
+                    self.dragOriginOnBegin.y = CGFloat(upd.clampedOrigin.y)
+                    self.dragMouseScreenOnBegin.y = cur.y
+                }
+                self.panel.setFrameOrigin(NSPoint(x: upd.clampedOrigin.x, y: upd.clampedOrigin.y))
+                if self.engine.drawerPreviewEdge != upd.previewEdge {
+                    self.engine.drawerPreviewEdge = upd.previewEdge
+                }
+                if upd.previewChanged && upd.previewEdge != nil {
+                    self.sound.handle(.hapticAlignment)
+                }
             },
             onEndWindowDrag: { [weak self] in
                 guard let self else { return }
-                self.sound.handle(.deskSettle)
+                self.isDraggingWindow = false
+                self.engine.drawerPreviewEdge = nil
+                let outcome = self.drawerState.endDrag(
+                    panelOrigin: Self.edgePoint(self.panel.frame.origin),
+                    mouseLocation: Self.edgePoint(NSEvent.mouseLocation),
+                    preset: self.engine.sizePreset,
+                    screens: self.currentScreenBounds(),
+                    enabled: self.engine.edgeDrawerEnabled
+                )
+                switch outcome {
+                case .floating(let clamped):
+                    self.panel.setFrameOrigin(NSPoint(x: clamped.x, y: clamped.y))
+                    self.engine.dockedEdge = nil
+                    self.engine.setDrawerTargetCollapse(0.0)
+                    self.syncDrawerRuntimeState()
+                    self.sound.handle(.deskSettle)
+                case .docked(let edge, let expandedOrigin, _):
+                    let releaseOrigin = Self.edgePoint(self.panel.frame.origin)
+                    let initialProgress = EdgeDrawerGeometry.initialCollapseProgress(
+                        from: releaseOrigin,
+                        expandedOrigin: expandedOrigin,
+                        edge: edge,
+                        preset: self.engine.sizePreset
+                    )
+                    self.panel.setFrameOrigin(NSPoint(x: expandedOrigin.x, y: expandedOrigin.y))
+                    self.engine.dockedEdge = edge
+                    self.engine.snapDrawerCollapse(initialProgress)
+                    self.engine.setDrawerTargetCollapse(1.0)
+                    if self.panel.isKeyWindow {
+                        self.panel.resignKey()
+                    }
+                    self.syncDrawerRuntimeState()
+                    self.sound.handle(.plungerInsert)
+                    self.sound.handle(.hapticAlignment)
+                }
                 self.savePersistedSettings()
                 self.evaluatePanelVisibility()
             },
@@ -110,32 +195,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.panel.makeKey()
                 self.engine.setRenderPaused(false, now: ProcessInfo.processInfo.systemUptime)
                 self.ensureHighRefreshLoop()
+            },
+            onRevealDrawer: { [weak self] in
+                self?.expandDockedDrawerImmediately()
             }
         )
 
         let hosting = LinkageHostingView(rootView: rootView)
-        hosting.hitTestFilter = { [weak self] point, size in
+        hosting.hitTestFilter = { [weak self] point, _ in
             guard let self else { return false }
-            return self.engine.sizePreset.containsInteractivePoint(
+            return EdgeDrawerGeometry.containsInteractivePoint(
                 x: Double(point.x),
                 y: Double(point.y),
-                panelWidth: Double(size.width),
-                panelHeight: Double(size.height)
+                preset: self.engine.sizePreset,
+                edge: self.engine.dockedEdge,
+                collapseProgress: self.engine.drawerCollapseProgress,
+                chassisOnly: false
             )
         }
         p.contentView = hosting
         p.orderFrontRegardless()
+        self.hostingView = hosting
         self.panel = p
+        restorePersistedDrawerIfNeeded()
         p.observeQuietLayer()
     }
 
     private func initialWindowOrigin(size: NSSize) -> NSPoint {
         if let saved = readPersistedSettings(),
            let x = saved.windowX, let y = saved.windowY {
-            let pt = NSPoint(x: x, y: y)
-            let rect = NSRect(origin: pt, size: size)
-            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect) }) {
-                return pt
+            let origin = EdgePoint(x: x, y: y)
+            let chassis = EdgeDrawerGeometry.chassisRect(panelOrigin: origin, preset: engine.sizePreset)
+            if currentScreenBounds().contains(where: { $0.visibleFrame.intersects(chassis) }) {
+                return NSPoint(x: x, y: y)
             }
         }
         return defaultTopRightOrigin(size: size)
@@ -150,15 +242,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func resizePanelKeepingCenter() {
-        let oldCenter = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        let oldFrame = panel.frame
+        let oldChassisSize = Double(oldFrame.width) - WidgetSizePreset.horizontalPadding * 2.0
+        let oldChassisCenterX = Double(oldFrame.midX)
+        let oldChassisCenterY = Double(oldFrame.minY) + WidgetSizePreset.bottomPadding + oldChassisSize / 2.0
+
         let newSize = panelDimensions(for: engine.sizePreset)
-        let newOrigin = NSPoint(x: oldCenter.x - newSize.width / 2, y: oldCenter.y - newSize.height / 2)
-        panel.setFrame(NSRect(origin: newOrigin, size: newSize), display: true, animate: true)
+        let centeredOrigin = EdgeDrawerGeometry.panelOrigin(
+            forChassisOrigin: EdgePoint(
+                x: oldChassisCenterX - engine.sizePreset.chassisSize / 2.0,
+                y: oldChassisCenterY - engine.sizePreset.chassisSize / 2.0
+            ),
+            preset: engine.sizePreset
+        )
+
+        let targetOrigin: NSPoint
+        if drawerState.dockedEdge != nil {
+            let reanchored = drawerState.reanchor(
+                currentPanelOrigin: centeredOrigin,
+                preset: engine.sizePreset,
+                screens: currentScreenBounds()
+            )
+            targetOrigin = NSPoint(x: reanchored.expandedOrigin.x, y: reanchored.expandedOrigin.y)
+            if !reanchored.keptDocked {
+                engine.dockedEdge = nil
+                engine.snapDrawerCollapse(0.0)
+                syncDrawerRuntimeState()
+            }
+        } else {
+            targetOrigin = NSPoint(x: centeredOrigin.x, y: centeredOrigin.y)
+        }
+
+        panel.setFrame(NSRect(origin: targetOrigin, size: newSize), display: true, animate: true)
         savePersistedSettings()
         evaluatePanelVisibility()
     }
 
     private func centerPanelOnMainScreen() {
+        undockDrawer()
         let vis = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let sz = panel.frame.size
         let pt = NSPoint(x: vis.midX - sz.width / 2, y: vis.midY - sz.height / 2)
@@ -177,11 +298,249 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             evaluatePanelVisibility()
         case "openPrefs":
             showPopover()
+        case "undock":
+            undockDrawer()
+            sound.handle(.deskSettle)
+            savePersistedSettings()
+            evaluatePanelVisibility()
         case "center":
             centerPanelOnMainScreen()
         default:
             break
         }
+    }
+
+    private static func edgePoint(_ pt: NSPoint) -> EdgePoint {
+        EdgePoint(x: Double(pt.x), y: Double(pt.y))
+    }
+
+    private static func edgeRect(_ rect: NSRect) -> EdgeRect {
+        EdgeRect(minX: Double(rect.minX), minY: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
+    }
+
+    private func currentScreenBounds() -> [ScreenBounds] {
+        NSScreen.screens.map {
+            ScreenBounds(frame: Self.edgeRect($0.frame), visibleFrame: Self.edgeRect($0.visibleFrame))
+        }
+    }
+
+    private func restorePersistedDrawerIfNeeded() {
+        guard engine.edgeDrawerEnabled, let savedEdge = engine.dockedEdge else {
+            engine.dockedEdge = nil
+            engine.snapDrawerCollapse(0.0)
+            syncDrawerRuntimeState()
+            return
+        }
+        let result = drawerState.restoreDocked(
+            edge: savedEdge,
+            panelOrigin: Self.edgePoint(panel.frame.origin),
+            preset: engine.sizePreset,
+            screens: currentScreenBounds()
+        )
+        if result.restored {
+            panel.setFrameOrigin(NSPoint(x: result.expandedOrigin.x, y: result.expandedOrigin.y))
+            engine.dockedEdge = savedEdge
+            engine.snapDrawerCollapse(1.0)
+        } else {
+            engine.dockedEdge = nil
+            engine.snapDrawerCollapse(0.0)
+        }
+        syncDrawerRuntimeState()
+    }
+
+    private func undockDrawer() {
+        drawerState.undock()
+        engine.dockedEdge = nil
+        engine.drawerPreviewEdge = nil
+        engine.snapDrawerCollapse(0.0)
+        syncDrawerRuntimeState()
+    }
+
+    private func handleEdgeDrawerEnabledChanged(_ enabled: Bool) {
+        if !enabled && drawerState.dockedEdge != nil {
+            undockDrawer()
+            sound.handle(.deskSettle)
+            evaluatePanelVisibility()
+        }
+    }
+
+    private func syncDrawerRuntimeState() {
+        guard let panel else { return }
+        if drawerState.dockedEdge != nil {
+            installDrawerMonitorsIfNeeded()
+            panel.acceptsMouseMovedEvents = true
+            if hostingView?.onPointerMoved == nil {
+                hostingView?.onPointerMoved = { [weak self] in
+                    self?.evaluateDrawerPointer()
+                }
+            }
+        } else {
+            teardownDrawerMonitors()
+            panel.acceptsMouseMovedEvents = false
+            hostingView?.onPointerMoved = nil
+        }
+    }
+
+    private func expandDockedDrawerImmediately() {
+        guard drawerState.expandNow() else { return }
+        drawerCheckTimer?.invalidate()
+        drawerCheckTimer = nil
+        let now = ProcessInfo.processInfo.systemUptime
+        engine.setRenderPaused(false, now: now)
+        engine.setDrawerTargetCollapse(0.0)
+        syncDrawerRuntimeState()
+        sound.handle(.hapticTick)
+        ensureHighRefreshLoop()
+    }
+
+    private func installDrawerMonitorsIfNeeded() {
+        if drawerGlobalMouseMonitor == nil {
+            drawerGlobalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+            ) { [weak self] _ in
+                self?.evaluateDrawerPointer()
+            }
+        }
+        if drawerLocalMouseMonitor == nil {
+            drawerLocalMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
+                self?.evaluateDrawerPointer()
+                return event
+            }
+        }
+    }
+
+    private func teardownDrawerMonitors() {
+        drawerCheckTimer?.invalidate()
+        drawerCheckTimer = nil
+        if let m = drawerGlobalMouseMonitor {
+            NSEvent.removeMonitor(m)
+            drawerGlobalMouseMonitor = nil
+        }
+        if let m = drawerLocalMouseMonitor {
+            NSEvent.removeMonitor(m)
+            drawerLocalMouseMonitor = nil
+        }
+    }
+
+    private func scheduleDrawerCheck(after delay: Double) {
+        drawerCheckTimer?.invalidate()
+        let timer = Timer(timeInterval: max(0.01, delay + 0.005), repeats: false) { [weak self] _ in
+            self?.drawerCheckTimer = nil
+            self?.evaluateDrawerPointer()
+        }
+        timer.tolerance = 0.005
+        RunLoop.main.add(timer, forMode: .common)
+        drawerCheckTimer = timer
+    }
+
+    private func evaluateDrawerPointer() {
+        guard let panel, drawerState.dockedEdge != nil else { return }
+        let screens = currentScreenBounds()
+        let origin = Self.edgePoint(panel.frame.origin)
+        let chassis = EdgeDrawerGeometry.chassisRect(panelOrigin: origin, preset: engine.sizePreset)
+        guard let screenIdx = EdgeDrawerGeometry.screenIndex(for: chassis, in: screens) else { return }
+        let screen = screens[screenIdx]
+        let mouse = Self.edgePoint(NSEvent.mouseLocation)
+
+        let keepOpenHeld = isDraggingWindow
+            || isContextMenuOpen
+            || engine.mode == .adjusting
+            || engine.isClutchPressed
+            || !engine.pressedKeyIndices.isEmpty
+        let mouseButtonsPressed = NSEvent.pressedMouseButtons != 0
+        let now = ProcessInfo.processInfo.systemUptime
+
+        let action = drawerState.handlePointerSample(
+            mouseLocation: mouse,
+            expandedPanelOrigin: origin,
+            preset: engine.sizePreset,
+            screen: screen,
+            canInteract: { [weak self, weak panel] in
+                guard let self, let panel else { return false }
+                guard !self.isScreenAsleep && panel.occlusionState.contains(.visible) else { return false }
+                if self.engine.windowLayer == .desktop && !panel.isAboveQuiet {
+                    return !self.isDesktopChassisOccluded(panel: panel)
+                }
+                return true
+            },
+            keepOpenHeld: keepOpenHeld,
+            mouseButtonsPressed: mouseButtonsPressed,
+            now: now
+        )
+
+        switch action {
+        case .none:
+            drawerCheckTimer?.invalidate()
+            drawerCheckTimer = nil
+        case .scheduleCheck(let delay):
+            scheduleDrawerCheck(after: delay)
+        case .expand:
+            drawerCheckTimer?.invalidate()
+            drawerCheckTimer = nil
+            engine.setRenderPaused(false, now: now)
+            engine.setDrawerTargetCollapse(0.0)
+            syncDrawerRuntimeState()
+            sound.handle(.hapticTick)
+            ensureHighRefreshLoop()
+        case .collapse:
+            drawerCheckTimer?.invalidate()
+            drawerCheckTimer = nil
+            if panel.isKeyWindow {
+                panel.resignKey()
+            }
+            engine.setDrawerTargetCollapse(1.0)
+            syncDrawerRuntimeState()
+            ensureHighRefreshLoop()
+        }
+    }
+
+    private func handleAlarmRevealIfDocked() {
+        guard let panel, drawerState.isCollapsed, !isScreenAsleep else { return }
+        if engine.windowLayer == .desktop && !panel.isAboveQuiet && isDesktopChassisOccluded(panel: panel) {
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard drawerState.revealBriefly(now: now) else { return }
+        engine.setRenderPaused(false, now: now)
+        engine.setDrawerTargetCollapse(0.0)
+        syncDrawerRuntimeState()
+        ensureHighRefreshLoop()
+        scheduleDrawerCheck(after: EdgeDrawerGeometry.alarmRevealDuration + 0.05)
+    }
+
+    @objc private func handleScreenParametersChanged() {
+        guard let panel else { return }
+        let screens = currentScreenBounds()
+        guard !screens.isEmpty else { return }
+        var didChangePosition = false
+        if drawerState.dockedEdge != nil {
+            let reanchored = drawerState.reanchor(
+                currentPanelOrigin: Self.edgePoint(panel.frame.origin),
+                preset: engine.sizePreset,
+                screens: screens
+            )
+            panel.setFrameOrigin(NSPoint(x: reanchored.expandedOrigin.x, y: reanchored.expandedOrigin.y))
+            if !reanchored.keptDocked {
+                engine.dockedEdge = nil
+                engine.snapDrawerCollapse(0.0)
+                syncDrawerRuntimeState()
+            }
+            didChangePosition = true
+        }
+        let visibleChassis = EdgeDrawerGeometry.chassisRect(
+            panelOrigin: Self.edgePoint(panel.frame.origin),
+            preset: engine.sizePreset
+        )
+        if !screens.contains(where: { $0.frame.intersects(visibleChassis) }) {
+            undockDrawer()
+            let pt = defaultTopRightOrigin(size: panel.frame.size)
+            panel.setFrameOrigin(pt)
+            didChangePosition = true
+        }
+        if didChangePosition {
+            savePersistedSettings()
+        }
+        evaluatePanelVisibility()
     }
 
     // MARK: - Wallpaper-Engine-Style Occlusion Detection (Pause Desktop Render When Covered!)
@@ -194,6 +553,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selector: #selector(handleVisibilityChange),
             name: NSWindow.didChangeOcclusionStateNotification,
             object: panel
+        )
+        nc.addObserver(
+            self,
+            selector: #selector(handleVisibilityChange),
+            name: NSWindow.didResignKeyNotification,
+            object: panel
+        )
+        nc.addObserver(
+            self,
+            selector: #selector(handleScreenParametersChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
         )
         wnc.addObserver(
             self,
@@ -223,6 +594,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleVisibilityChange() {
         evaluatePanelVisibility()
+        evaluateDrawerPointer()
     }
 
     @objc private func handleScreensDidSleep() {
@@ -266,30 +638,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return false
         }
 
-        // Convert visible square chassis frame from AppKit (bottom-left) to CG (top-left primary screen) coordinates
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 900.0
-        let f = panel.frame
-        let chassisSize = engine.sizePreset.chassisSize
-        let chassisAppKit = NSRect(
-            x: f.minX + (f.width - chassisSize) / 2.0,
-            y: f.minY + WidgetSizePreset.bottomPadding,
-            width: chassisSize,
-            height: chassisSize
+        let visibleAppKit = EdgeDrawerGeometry.visibleChassisScreenRect(
+            panelOrigin: Self.edgePoint(panel.frame.origin),
+            preset: engine.sizePreset,
+            edge: engine.dockedEdge,
+            collapseProgress: engine.drawerCollapseProgress
         )
+        guard !visibleAppKit.isEmpty else { return true }
         let cgChassis = CGRect(
-            x: chassisAppKit.minX,
-            y: primaryHeight - chassisAppKit.maxY,
-            width: chassisAppKit.width,
-            height: chassisAppKit.height
+            x: visibleAppKit.minX,
+            y: primaryHeight - visibleAppKit.maxY,
+            width: visibleAppKit.width,
+            height: visibleAppKit.height
         )
 
-        let inset: CGFloat = 14.0
+        let insetX = min(CGFloat(6.0), cgChassis.width * 0.25)
+        let insetY = min(CGFloat(6.0), cgChassis.height * 0.25)
         let samplePoints: [CGPoint] = [
             CGPoint(x: cgChassis.midX, y: cgChassis.midY),
-            CGPoint(x: cgChassis.minX + inset, y: cgChassis.minY + inset),
-            CGPoint(x: cgChassis.maxX - inset, y: cgChassis.minY + inset),
-            CGPoint(x: cgChassis.minX + inset, y: cgChassis.maxY - inset),
-            CGPoint(x: cgChassis.maxX - inset, y: cgChassis.maxY - inset)
+            CGPoint(x: cgChassis.minX + insetX, y: cgChassis.midY),
+            CGPoint(x: cgChassis.maxX - insetX, y: cgChassis.midY),
+            CGPoint(x: cgChassis.midX, y: cgChassis.minY + insetY),
+            CGPoint(x: cgChassis.midX, y: cgChassis.maxY - insetY)
         ]
 
         let myPID = ProcessInfo.processInfo.processIdentifier
@@ -379,6 +750,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onSizeChanged: { [weak self] in
                 self?.resizePanelKeepingCenter()
+            },
+            onEdgeDrawerChanged: { [weak self] enabled in
+                self?.handleEdgeDrawerEnabledChanged(enabled)
             },
             onCenterWidget: { [weak self] in
                 self?.centerPanelOnMainScreen()
@@ -479,6 +853,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // In calm 1Hz desktop mode, softly re-check occlusion so moving/minimizing windows wakes or pauses cleanly
         if !isHighRefreshRunning && engine.windowLayer == .desktop {
             evaluatePanelVisibility()
+        }
+        if !isHighRefreshRunning && drawerState.isExpanded {
+            evaluateDrawerPointer()
         }
 
         engine.stepFrame(dt: dt, now: now)

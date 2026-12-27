@@ -6,6 +6,7 @@ struct PreferencesView: View {
     let sound: SoundEngine
     var onWindowLayerChanged: (WindowLayerMode) -> Void
     var onSizeChanged: () -> Void
+    var onEdgeDrawerChanged: (Bool) -> Void
     var onCenterWidget: () -> Void
     var onQuit: () -> Void
 
@@ -248,6 +249,16 @@ struct PreferencesView: View {
                     ))
                     .font(.system(size: 11.5))
                 }
+
+                Toggle("贴边自动收起（四边抽屉）", isOn: Binding(
+                    get: { engine.edgeDrawerEnabled },
+                    set: { v in
+                        engine.edgeDrawerEnabled = v
+                        onEdgeDrawerChanged(v)
+                        engine.onSettingsChanged?()
+                    }
+                ))
+                .font(.system(size: 11.5))
 
                 Divider()
 
