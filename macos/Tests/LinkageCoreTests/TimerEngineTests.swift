@@ -346,6 +346,8 @@ struct LinkageCoreSelfTest {
             expect(infEng.isStopwatch && !infEng.isTensionVisible, "pushing up at ∞ boundary does not loop tension bar")
         }
 
+        EdgeDrawerTests.run()
+
         print("LinkageCoreTests: \(passed) passed, \(failed) failed")
         if failed > 0 { exit(1) }
     }

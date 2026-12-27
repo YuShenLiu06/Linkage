@@ -35,6 +35,9 @@ public final class TimerEngine: ObservableObject {
     @Published public var sizePreset: WidgetSizePreset = .medium
     @Published public var windowLayer: WindowLayerMode = .desktop
     @Published public var hapticsEnabled: Bool = true
+    @Published public var edgeDrawerEnabled: Bool = true
+    @Published public var dockedEdge: DockEdge? = nil
+    @Published public var drawerPreviewEdge: DockEdge? = nil
 
     // Live tactile visual state
     @Published public var isFocused: Bool = false
@@ -61,6 +64,7 @@ public final class TimerEngine: ObservableObject {
     @Published public var pressDepth: Double = 0
     @Published public var dragSwayZ: Double = 0
     @Published public var dragLift: Double = 0
+    @Published public var drawerCollapseProgress: Double = 0
 
     // Live wall clock cache
     @Published public var wallHour: Int = 12
@@ -84,6 +88,8 @@ public final class TimerEngine: ObservableObject {
     public var targetPressDepth: Double = 0
     public var targetDragSwayZ: Double = 0
     public var targetDragLift: Double = 0
+    private var targetDrawerCollapseProgress: Double = 0
+    private var drawerCollapseVel: Double = 0
 
     private var liveRemainingSeconds: Double = 30 * 60
     private var liveElapsedSeconds: Double = 0
@@ -210,7 +216,30 @@ public final class TimerEngine: ObservableObject {
         if abs(strainZ - targetStrainZ) > 0.02 || abs(strainZ) > 0.02 { return true }
         if abs(pressDepth - targetPressDepth) > 0.005 || abs(pressDepth) > 0.005 { return true }
         if abs(ratchetVisualAngle - targetRatchetVisualAngle) > 0.02 || abs(ratchetVisualAngle) > 0.02 { return true }
+        if abs(targetDrawerCollapseProgress - drawerCollapseProgress) > 0.002 || abs(drawerCollapseVel) > 0.02 { return true }
         return false
+    }
+
+    public func setDrawerTargetCollapse(_ target: Double) {
+        let clamped = max(0.0, min(1.0, target))
+        if isRenderPaused {
+            snapDrawerCollapse(clamped)
+            return
+        }
+        guard abs(targetDrawerCollapseProgress - clamped) > 0.0001 || abs(drawerCollapseProgress - clamped) > 0.002 else {
+            return
+        }
+        targetDrawerCollapseProgress = clamped
+        wakeHighRefresh()
+    }
+
+    public func snapDrawerCollapse(_ value: Double) {
+        let clamped = max(0.0, min(1.0, value))
+        targetDrawerCollapseProgress = clamped
+        drawerCollapseVel = 0
+        if drawerCollapseProgress != clamped {
+            drawerCollapseProgress = clamped
+        }
     }
 
     public func wakeHighRefresh() {
@@ -223,7 +252,12 @@ public final class TimerEngine: ObservableObject {
     public func setRenderPaused(_ paused: Bool, now: Double, nowDate: Date = Date()) {
         guard isRenderPaused != paused else { return }
         isRenderPaused = paused
-        if !paused {
+        if paused {
+            drawerCollapseVel = 0
+            if drawerCollapseProgress != targetDrawerCollapseProgress {
+                drawerCollapseProgress = targetDrawerCollapseProgress
+            }
+        } else {
             // Immediately flush live state to visible dial on wake!
             if abs(remainingSeconds - liveRemainingSeconds) > 0.001 {
                 remainingSeconds = liveRemainingSeconds
@@ -262,6 +296,8 @@ public final class TimerEngine: ObservableObject {
         s.sizePreset = sizePreset
         s.windowLayer = windowLayer
         s.hapticsEnabled = hapticsEnabled
+        s.edgeDrawerEnabled = edgeDrawerEnabled
+        s.dockedEdge = edgeDrawerEnabled ? dockedEdge : nil
         s.windowX = windowOrigin?.0
         s.windowY = windowOrigin?.1
         return s
@@ -283,6 +319,8 @@ public final class TimerEngine: ObservableObject {
         sizePreset = s.sizePreset
         windowLayer = s.windowLayer
         hapticsEnabled = s.hapticsEnabled
+        edgeDrawerEnabled = s.edgeDrawerEnabled
+        dockedEdge = s.edgeDrawerEnabled ? s.dockedEdge : nil
 
         let clampedFace = max(0, min(3, s.zenithFaceIdx))
         zenithFaceIdx = clampedFace
@@ -1281,6 +1319,24 @@ public final class TimerEngine: ObservableObject {
                 bounceVelY = 0
             } else {
                 bounceY = nextBounce
+            }
+        }
+
+        if abs(targetDrawerCollapseProgress - drawerCollapseProgress) > 0.0005 || abs(drawerCollapseVel) > 0.005 {
+            let isOpening = targetDrawerCollapseProgress < drawerCollapseProgress
+            let stiffness: Double = isOpening ? 520.0 : 380.0
+            let damping: Double = isOpening ? 44.0 : 38.0
+            let force = (targetDrawerCollapseProgress - drawerCollapseProgress) * stiffness
+            drawerCollapseVel = (drawerCollapseVel + force * dt) * exp(-damping * dt)
+            let rawNext = drawerCollapseProgress + drawerCollapseVel * dt
+            let next = max(0.0, min(1.0, rawNext))
+            if abs(targetDrawerCollapseProgress - next) < 0.002 && abs(drawerCollapseVel) < 0.02 {
+                if drawerCollapseProgress != targetDrawerCollapseProgress {
+                    drawerCollapseProgress = targetDrawerCollapseProgress
+                }
+                drawerCollapseVel = 0
+            } else {
+                drawerCollapseProgress = next
             }
         }
     }

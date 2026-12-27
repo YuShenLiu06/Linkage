@@ -118,7 +118,7 @@ public enum IdleDisplayMode: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-public enum WidgetSizePreset: String, CaseIterable, Codable, Identifiable {
+public enum WidgetSizePreset: String, CaseIterable, Codable, Identifiable, Sendable {
     case small = "sm"
     case medium = "md"
     case large = "lg"
@@ -190,7 +190,7 @@ public enum WidgetSizePreset: String, CaseIterable, Codable, Identifiable {
         }
         let midX = panelWidth / 2.0
         let chassisTopY = Self.bottomPadding + chassisSize
-        return abs(x - midX) <= 18.0 && y >= chassisTopY - 4.0 && y <= chassisTopY + 14.0
+        return abs(x - midX) <= 13.0 && y >= chassisTopY - 4.0 && y <= chassisTopY + 14.0
     }
 }
 
@@ -255,11 +255,42 @@ public struct PersistedSettings: Codable, Equatable {
     public var sizePreset: WidgetSizePreset = .medium
     public var windowLayer: WindowLayerMode = .desktop
     public var hapticsEnabled: Bool = true
+    public var edgeDrawerEnabled: Bool = true
+    public var dockedEdge: DockEdge? = nil
 
     public var windowX: Double?
     public var windowY: Double?
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = PersistedSettings()
+        mode = try c.decodeIfPresent(TimerMode.self, forKey: .mode) ?? d.mode
+        isStopwatch = try c.decodeIfPresent(Bool.self, forKey: .isStopwatch) ?? d.isStopwatch
+        totalSeconds = try c.decodeIfPresent(Double.self, forKey: .totalSeconds) ?? d.totalSeconds
+        remainingSeconds = try c.decodeIfPresent(Double.self, forKey: .remainingSeconds) ?? d.remainingSeconds
+        elapsedSeconds = try c.decodeIfPresent(Double.self, forKey: .elapsedSeconds) ?? d.elapsedSeconds
+        zenithFaceIdx = try c.decodeIfPresent(Int.self, forKey: .zenithFaceIdx) ?? d.zenithFaceIdx
+        savedAtEpoch = try c.decodeIfPresent(Double.self, forKey: .savedAtEpoch) ?? d.savedAtEpoch
+        bezelPresets = try c.decodeIfPresent([Int].self, forKey: .bezelPresets) ?? d.bezelPresets
+        theme = try c.decodeIfPresent(InstrumentTheme.self, forKey: .theme) ?? d.theme
+        motionVariant = try c.decodeIfPresent(MotionVariant.self, forKey: .motionVariant) ?? d.motionVariant
+        scrollSound = try c.decodeIfPresent(ScrollSoundProfile.self, forKey: .scrollSound) ?? d.scrollSound
+        scrollScaleEnabled = try c.decodeIfPresent(Bool.self, forKey: .scrollScaleEnabled) ?? d.scrollScaleEnabled
+        presetSound = try c.decodeIfPresent(PresetSoundProfile.self, forKey: .presetSound) ?? d.presetSound
+        alarmSound = try c.decodeIfPresent(AlarmSoundProfile.self, forKey: .alarmSound) ?? d.alarmSound
+        soundMuted = try c.decodeIfPresent(Bool.self, forKey: .soundMuted) ?? d.soundMuted
+        wheelInverted = try c.decodeIfPresent(Bool.self, forKey: .wheelInverted) ?? d.wheelInverted
+        idleDisplay = try c.decodeIfPresent(IdleDisplayMode.self, forKey: .idleDisplay) ?? d.idleDisplay
+        sizePreset = try c.decodeIfPresent(WidgetSizePreset.self, forKey: .sizePreset) ?? d.sizePreset
+        windowLayer = try c.decodeIfPresent(WindowLayerMode.self, forKey: .windowLayer) ?? d.windowLayer
+        hapticsEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticsEnabled) ?? d.hapticsEnabled
+        edgeDrawerEnabled = try c.decodeIfPresent(Bool.self, forKey: .edgeDrawerEnabled) ?? d.edgeDrawerEnabled
+        dockedEdge = try c.decodeIfPresent(DockEdge.self, forKey: .dockedEdge)
+        windowX = try c.decodeIfPresent(Double.self, forKey: .windowX)
+        windowY = try c.decodeIfPresent(Double.self, forKey: .windowY)
+    }
 }
 
 public enum EngineEffect: Equatable {
